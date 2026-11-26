@@ -1,0 +1,267 @@
+"use client";
+
+import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  CONTENT_SAFETY_MESSAGE,
+  checkTextSafety,
+  notifyModerationToast,
+} from "@/lib/moderation";
+import { useMutation, useQuery } from "convex/react";
+import { Heart, LoaderCircle, MessageCircle, Reply } from "lucide-react";
+import { useState } from "react";
+
+export function MemoryInteractionActions({
+  memoryId,
+  onComment,
+  onShare,
+}: {
+  memoryId: Id<"memories">;
+  onComment: () => void;
+  onShare?: () => void;
+}) {
+  const summary = useQuery(api.interactions.getSummary, { memoryId });
+  const toggleLike = useMutation(api.interactions.toggleLike);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleLike() {
+    setBusy(true);
+    setError("");
+    try {
+      await toggleLike({ memoryId });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update the like.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="border-t border-border/70 px-3 py-2">
+      <div className="flex items-center gap-1">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label={summary?.isLiked ? "Unlike memory" : "Like memory"}
+          aria-pressed={summary?.isLiked ?? false}
+          disabled={busy}
+          onClick={() => void handleLike()}
+          className="h-9 rounded-full px-3 text-muted-foreground hover:text-rose-500"
+        >
+          {busy ? (
+            <LoaderCircle className="size-4 animate-spin" />
+          ) : (
+            <Heart className={`size-4 ${summary?.isLiked ? "fill-rose-500 text-rose-500" : ""}`} />
+          )}
+          <span>{summary?.likeCount ?? 0}</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label={`View ${summary?.commentCount ?? 0} comments`}
+          onClick={onComment}
+          className="h-9 rounded-full px-3 text-muted-foreground"
+        >
+          <MessageCircle className="size-4" />
+          <span>{summary?.commentCount ?? 0}</span>
+        </Button>
+        {onShare && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-label="Share memory"
+            onClick={onShare}
+            className="ml-auto h-9 rounded-full px-3 text-muted-foreground"
+          >
+            Share
+          </Button>
+        )}
+      </div>
+      {error && <p role="alert" className="px-2 pb-2 text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+type CommentWithReplies = {
+  _id: Id<"memoryComments">;
+  userId: string;
+  authorName: string;
+  authorAvatar?: string;
+  content: string;
+  createdAt: number;
+  replies: {
+    _id: Id<"memoryComments">;
+    userId: string;
+    authorName: string;
+    authorAvatar?: string;
+    content: string;
+    createdAt: number;
+  }[];
+};
+
+export function MemoryCommentsSection({
+  memoryId,
+  active,
+}: {
+  memoryId: Id<"memories">;
+  active: boolean;
+}) {
+  const comments = useQuery(
+    api.interactions.getComments,
+    active ? { memoryId } : "skip"
+  );
+  const addComment = useMutation(api.interactions.addComment);
+  const [content, setContent] = useState("");
+  const [replyContent, setReplyContent] = useState("");
+  const [replyTo, setReplyTo] = useState<Id<"memoryComments"> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submitComment(
+    event: React.FormEvent<HTMLFormElement>,
+    parentCommentId?: Id<"memoryComments">
+  ) {
+    event.preventDefault();
+    const text = parentCommentId ? replyContent.trim() : content.trim();
+    if (!text) return;
+    if (!checkTextSafety(text)) {
+      notifyModerationToast();
+      setError(CONTENT_SAFETY_MESSAGE);
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await addComment({
+        memoryId,
+        content: text,
+        parentCommentId,
+      });
+      if (parentCommentId) {
+        setReplyContent("");
+        setReplyTo(null);
+      } else {
+        setContent("");
+      }
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "Could not add your comment.";
+      if (message === CONTENT_SAFETY_MESSAGE) notifyModerationToast();
+      setError(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!active) return null;
+
+  return (
+    <section className="space-y-4 border-t border-border px-6 py-5">
+      <h3 className="font-heading text-lg font-semibold">Little notes</h3>
+      <form className="space-y-2" onSubmit={(event) => void submitComment(event)}>
+        <Textarea
+          value={content}
+          onChange={(event) => setContent(event.target.value)}
+          maxLength={1000}
+          rows={2}
+          placeholder="Leave a kind note…"
+          aria-label="Write a comment"
+        />
+        <div className="flex justify-end">
+          <Button type="submit" size="sm" disabled={saving || !content.trim()}>
+            {saving && <LoaderCircle className="size-4 animate-spin" />}
+            Add comment
+          </Button>
+        </div>
+      </form>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {comments === undefined ? (
+        <p className="text-sm text-muted-foreground">Loading comments…</p>
+      ) : comments.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No notes yet. Be the first to leave one.</p>
+      ) : (
+        <div className="space-y-4">
+          {comments.map((comment) => (
+            <article key={comment._id} className="space-y-3">
+              <CommentLine comment={comment} />
+              <div className="pl-10">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs text-muted-foreground"
+                  onClick={() => {
+                    setReplyTo(replyTo === comment._id ? null : comment._id);
+                    setReplyContent("");
+                    setError("");
+                  }}
+                >
+                  <Reply className="size-3.5" /> Reply
+                </Button>
+                {comment.replies.map((reply) => (
+                  <div key={reply._id} className="mt-2 border-l-2 border-border pl-3">
+                    <CommentLine comment={reply} />
+                  </div>
+                ))}
+                {replyTo === comment._id && (
+                  <form
+                    className="mt-2 space-y-2"
+                    onSubmit={(event) => void submitComment(event, comment._id)}
+                  >
+                    <Textarea
+                      value={replyContent}
+                      onChange={(event) => setReplyContent(event.target.value)}
+                      maxLength={1000}
+                      rows={2}
+                      placeholder={`Reply to ${comment.authorName}…`}
+                      aria-label={`Reply to ${comment.authorName}`}
+                    />
+                    <div className="flex justify-end">
+                      <Button type="submit" size="sm" disabled={saving || !replyContent.trim()}>
+                        {saving && <LoaderCircle className="size-4 animate-spin" />}
+                        Send reply
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CommentLine({
+  comment,
+}: {
+  comment: Pick<CommentWithReplies, "authorName" | "authorAvatar" | "content" | "createdAt">;
+}) {
+  return (
+    <div className="flex gap-3">
+      {comment.authorAvatar ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={comment.authorAvatar} alt="" className="size-8 shrink-0 rounded-full object-cover" />
+      ) : (
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
+          {comment.authorName.slice(0, 1).toUpperCase()}
+        </span>
+      )}
+      <div className="min-w-0 flex-1 rounded-2xl bg-muted/50 px-3 py-2">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="text-sm font-medium">{comment.authorName}</span>
+          <time className="text-[11px] text-muted-foreground">
+            {new Date(comment.createdAt).toLocaleDateString()}
+          </time>
+        </div>
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm">{comment.content}</p>
+      </div>
+    </div>
+  );
+}
