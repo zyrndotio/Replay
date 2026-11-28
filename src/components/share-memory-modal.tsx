@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatMemoryDate } from "@/lib/format-date";
+import { friendlyErrorMessage } from "@/lib/friendly-error";
 import { useMutation } from "convex/react";
 import { Check, Copy, Download, Link2, Mail, MessageCircle, Share2, Smartphone } from "lucide-react";
 import { toPng } from "html-to-image";
@@ -49,7 +50,7 @@ export function ShareMemoryModal({
       setTokenOverride({ memoryId: memory._id, token: token ?? "" });
       setFeedback(nextEnabled ? "Your link is ready to share." : "Public link turned off.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not update sharing.");
+      setError(friendlyErrorMessage(caught, "Could not update sharing."));
     } finally {
       setBusy(false);
     }
@@ -137,13 +138,13 @@ export function ShareMemoryModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto rounded-3xl">
+      <DialogContent className="max-h-[90vh] w-[95vw] max-w-4xl overflow-y-auto rounded-3xl p-6 sm:max-w-[820px] md:p-8">
         <DialogHeader>
           <DialogTitle>Share a little moment</DialogTitle>
           <DialogDescription>Make a read-only link for this memory, then share it wherever you like.</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-5 md:grid-cols-[1fr_0.85fr]">
-          <div className="space-y-4">
+        <div className="grid grid-cols-1 items-start gap-8 md:grid-cols-12">
+          <div className="min-w-0 space-y-5 md:col-span-7">
             <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/40 p-4">
               <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => void toggleSharing(event.target.checked)} className="mt-1 accent-primary" />
               <span>
@@ -153,17 +154,17 @@ export function ShareMemoryModal({
             </label>
             {sharePath && (
               <>
-                <div className="flex gap-2">
-                  <input aria-label="Public memory link" readOnly value={sharePath} className="min-w-0 flex-1 rounded-xl border border-input bg-background px-3 text-xs" />
-                  <Button type="button" variant="outline" size="icon" aria-label="Copy share link" onClick={copyLink}><Copy className="size-4" /></Button>
+                <div className="flex min-w-0 gap-2">
+                  <input aria-label="Public memory link" readOnly value={sharePath} className="min-w-0 flex-1 truncate rounded-xl border border-input bg-background px-3 text-xs" />
+                  <Button type="button" variant="outline" onClick={copyLink}><Copy className="size-4" /> Copy</Button>
                 </div>
                 <Button type="button" className="w-full" onClick={nativeShare}><Share2 className="size-4" /> Share from your device</Button>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-3 gap-2.5">
                   {destinations.map(({ label, icon: Icon }) => (
                     <a key={label} href={sharePath} onClick={(event) => {
                       event.preventDefault();
                       shareTo(label);
-                    }} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 text-xs font-medium transition hover:bg-muted">
+                    }} className="inline-flex min-h-10 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border px-2 text-xs font-medium transition hover:bg-muted sm:gap-2 sm:px-3">
                       <Icon className="size-4" /> {label}
                     </a>
                   ))}
@@ -171,10 +172,10 @@ export function ShareMemoryModal({
               </>
             )}
             {feedback && <p role="status" className="flex items-center gap-2 text-sm text-emerald-700"><Check className="size-4" /> {feedback}</p>}
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="max-w-full break-words text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
           </div>
-          <div className="space-y-3">
-            <div ref={cardRef} className="rotate-1 rounded-lg bg-[#fffaf3] p-3 pb-7 text-[#3d342e] shadow-[0_12px_30px_rgba(74,49,38,0.18)]">
+          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl bg-muted/30 p-6 md:col-span-5">
+            <div ref={cardRef} className="w-full max-w-[260px] rotate-1 rounded-lg bg-[#fffaf3] p-3 pb-7 text-[#3d342e] shadow-[0_12px_30px_rgba(74,49,38,0.18)]">
               {imageUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={imageUrl} alt="" crossOrigin="anonymous" className="aspect-square w-full object-cover" />
@@ -184,7 +185,7 @@ export function ShareMemoryModal({
               <p className="mt-3 truncate text-center font-heading text-lg font-semibold">{memory.title}</p>
               <p className="mt-1 text-center font-handwriting text-xl">{formatMemoryDate(memory.date)}</p>
             </div>
-            <Button type="button" variant="outline" className="w-full" onClick={downloadCard}><Download className="size-4" /> Download Polaroid card</Button>
+            <Button type="button" variant="outline" className="w-full max-w-[260px]" onClick={downloadCard}><Download className="size-4" /> Download Polaroid card</Button>
             <p className="flex items-center justify-center gap-1 text-center text-[11px] text-muted-foreground"><Link2 className="size-3" /> Great for Stories, chats, and family emails</p>
           </div>
         </div>

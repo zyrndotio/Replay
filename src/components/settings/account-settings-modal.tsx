@@ -22,6 +22,7 @@ import { Check, LogOut, Palette, ShieldCheck, Sparkles } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { CONTENT_SAFETY_MESSAGE, checkTextSafety, notifyModerationToast } from "@/lib/moderation";
+import { friendlyErrorMessage } from "@/lib/friendly-error";
 
 const accents = [
   { id: "peach", label: "Peach Blossom", color: "#ffb5a7" },
@@ -109,7 +110,7 @@ export function AccountSettingsModal({
       });
       setFeedback("Your cozy settings are saved.");
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "Could not save your settings.";
+      const message = friendlyErrorMessage(caught, "Could not save your settings.");
       if (message === CONTENT_SAFETY_MESSAGE) notifyModerationToast();
       setFeedback(message);
     } finally {
@@ -170,7 +171,7 @@ export function AccountSettingsModal({
                 <Label htmlFor="profile-bio">A little about you</Label>
                 <Textarea id="profile-bio" maxLength={300} rows={3} value={values.bio} onChange={(event) => updateDraft({ bio: event.target.value })} placeholder="The person behind these lovely memories…" />
               </div>
-              {feedback && <p role="status" className="text-sm text-muted-foreground">{feedback}</p>}
+              {feedback && <p role="status" className="max-w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{feedback}</p>}
               <div className="flex justify-end">
                 <Button onClick={persistProfile} disabled={saving}>{saving ? "Saving…" : "Save profile"}</Button>
               </div>
@@ -236,7 +237,7 @@ export function AccountSettingsModal({
                   className="size-4 shrink-0 accent-primary"
                 />
               </label>
-              {feedback && <p role="status" className="text-sm text-muted-foreground">{feedback}</p>}
+              {feedback && <p role="status" className="max-w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{feedback}</p>}
               <div className="flex justify-end">
                 <Button onClick={persistProfile} disabled={saving}>{saving ? "Saving…" : "Save appearance"}</Button>
               </div>

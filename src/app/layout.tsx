@@ -24,8 +24,25 @@ const storybookFont = Fraunces({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.KINDE_SITE_URL || "http://localhost:3000"
+  ),
   title: "Replay",
-  description: "Replay application",
+  description: "A cozy journal for the moments that make a life.",
+  openGraph: {
+    title: "Replay — Your life, remembered",
+    description: "A cozy journal for the moments that make a life.",
+    type: "website",
+    siteName: "Replay",
+    images: [
+      {
+        url: "/brand/replay-og-cover.png",
+        width: 1536,
+        height: 864,
+        alt: "Replay — your life, remembered",
+      },
+    ],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -35,7 +52,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${headingFont.variable} ${bodyFont.variable} ${handwritingFont.variable} ${storybookFont.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <Providers>{children}</Providers>
       </body>
     </html>

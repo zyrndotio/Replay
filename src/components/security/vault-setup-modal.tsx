@@ -12,6 +12,7 @@ import {
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { hashBackupCode, randomSalt, toBase64Url } from "@/lib/vault-crypto";
+import { friendlyErrorMessage } from "@/lib/friendly-error";
 import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { Fingerprint, LoaderCircle, ShieldCheck } from "lucide-react";
@@ -34,6 +35,8 @@ export function VaultSetupModal({
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [credentialOverride, setCredentialOverride] = useState<string | null>(null);
+  const [publicKeyOverride, setPublicKeyOverride] = useState<string | null>(null);
+  const [algorithmOverride, setAlgorithmOverride] = useState<number | null>(null);
   const [autoLockOverride, setAutoLockOverride] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -73,10 +76,20 @@ export function VaultSetupModal({
       if (!(credential instanceof PublicKeyCredential)) {
         throw new Error("Your device did not return a passkey.");
       }
+      if (!(credential.response instanceof AuthenticatorAttestationResponse)) {
+        throw new Error("Your device did not return passkey setup data.");
+      }
+      const publicKey = credential.response.getPublicKey();
+      const algorithm = credential.response.getPublicKeyAlgorithm();
+      if (!publicKey || ![-7, -257].includes(algorithm)) {
+        throw new Error("This browser cannot securely verify this passkey. Use the backup code instead.");
+      }
       setCredentialOverride(toBase64Url(credential.rawId));
+      setPublicKeyOverride(toBase64Url(publicKey));
+      setAlgorithmOverride(algorithm);
       setNotice("Device passkey added. Your six-digit backup code is still required.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not register this device passkey.");
+      setError(friendlyErrorMessage(caught, "Could not register this device passkey."));
     }
   }
 
@@ -99,6 +112,8 @@ export function VaultSetupModal({
         pinHash,
         pinSalt: salt,
         webauthnCredentialId: credentialId,
+        webauthnPublicKey: publicKeyOverride ?? undefined,
+        webauthnAlgorithm: algorithmOverride ?? undefined,
         autoLockMinutes,
       });
       setPin("");
@@ -106,7 +121,7 @@ export function VaultSetupModal({
       setNotice("Your in-app lock is ready. Keep your backup code somewhere safe.");
       onOpenChange(false);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save your security settings.");
+      setError(friendlyErrorMessage(caught, "Could not save your security settings."));
     } finally {
       setBusy(false);
     }
@@ -172,7 +187,7 @@ export function VaultSetupModal({
             </div>
           </div>
           {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="max-w-full break-words text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
           <div className="flex justify-end gap-2 border-t border-border pt-4">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="button" onClick={save} disabled={busy || pin.length !== 6 || confirmPin.length !== 6}>

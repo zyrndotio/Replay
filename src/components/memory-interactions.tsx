@@ -9,6 +9,7 @@ import {
   checkTextSafety,
   notifyModerationToast,
 } from "@/lib/moderation";
+import { friendlyErrorMessage } from "@/lib/friendly-error";
 import { useMutation, useQuery } from "convex/react";
 import { Heart, LoaderCircle, MessageCircle, Reply } from "lucide-react";
 import { useState } from "react";
@@ -33,7 +34,7 @@ export function MemoryInteractionActions({
     try {
       await toggleLike({ memoryId });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not update the like.");
+      setError(friendlyErrorMessage(caught, "Could not update the like."));
     } finally {
       setBusy(false);
     }
@@ -83,7 +84,7 @@ export function MemoryInteractionActions({
           </Button>
         )}
       </div>
-      {error && <p role="alert" className="px-2 pb-2 text-xs text-destructive">{error}</p>}
+      {error && <p role="alert" className="max-w-full break-words px-2 pb-2 text-xs text-destructive [overflow-wrap:anywhere]">{error}</p>}
     </div>
   );
 }
@@ -108,9 +109,11 @@ type CommentWithReplies = {
 export function MemoryCommentsSection({
   memoryId,
   active,
+  compact = false,
 }: {
   memoryId: Id<"memories">;
   active: boolean;
+  compact?: boolean;
 }) {
   const comments = useQuery(
     api.interactions.getComments,
@@ -150,7 +153,7 @@ export function MemoryCommentsSection({
         setContent("");
       }
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "Could not add your comment.";
+      const message = friendlyErrorMessage(caught, "Could not add your comment.");
       if (message === CONTENT_SAFETY_MESSAGE) notifyModerationToast();
       setError(message);
     } finally {
@@ -161,10 +164,11 @@ export function MemoryCommentsSection({
   if (!active) return null;
 
   return (
-    <section className="space-y-4 border-t border-border px-6 py-5">
+    <section className={compact ? "min-w-0 space-y-4 border-t border-border pt-4" : "min-w-0 space-y-4 border-t border-border px-6 py-5"}>
       <h3 className="font-heading text-lg font-semibold">Little notes</h3>
       <form className="space-y-2" onSubmit={(event) => void submitComment(event)}>
         <Textarea
+          id={`memory-comment-${memoryId}`}
           value={content}
           onChange={(event) => setContent(event.target.value)}
           maxLength={1000}
@@ -179,7 +183,7 @@ export function MemoryCommentsSection({
           </Button>
         </div>
       </form>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="max-w-full break-words text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
       {comments === undefined ? (
         <p className="text-sm text-muted-foreground">Loading comments…</p>
       ) : comments.length === 0 ? (
@@ -256,8 +260,16 @@ function CommentLine({
       <div className="min-w-0 flex-1 rounded-2xl bg-muted/50 px-3 py-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-sm font-medium">{comment.authorName}</span>
-          <time className="text-[11px] text-muted-foreground">
-            {new Date(comment.createdAt).toLocaleDateString()}
+          <time
+            dateTime={new Date(comment.createdAt).toISOString()}
+            className="text-[11px] text-muted-foreground"
+          >
+            {new Intl.DateTimeFormat("en", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+              timeZone: "UTC",
+            }).format(new Date(comment.createdAt))}
           </time>
         </div>
         <p className="mt-1 whitespace-pre-wrap break-words text-sm">{comment.content}</p>

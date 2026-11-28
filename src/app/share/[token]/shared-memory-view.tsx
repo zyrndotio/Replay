@@ -2,8 +2,9 @@
 
 import { api } from "../../../../convex/_generated/api";
 import { Badge } from "@/components/ui/badge";
+import { ReplayLogo } from "@/components/brand/replay-logo";
 import { useQuery } from "convex/react";
-import { Heart, Sparkles } from "lucide-react";
+import { Heart } from "lucide-react";
 import Link from "next/link";
 
 export function SharedMemoryView({ token }: { token: string }) {
@@ -19,7 +20,7 @@ export function SharedMemoryView({ token }: { token: string }) {
           <Heart className="mx-auto size-8 text-primary" />
           <h1 className="mt-4 font-heading text-2xl font-semibold">This memory is private now</h1>
           <p className="mt-2 text-sm text-muted-foreground">Its owner may have turned off sharing or removed the link.</p>
-          <Link href="/" className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-primary"><Sparkles className="size-4" /> Meet Replay</Link>
+          <Link href="/" aria-label="Meet Replay" className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-primary"><ReplayLogo iconOnly className="size-7" /> Meet Replay</Link>
         </div>
       </main>
     );
@@ -43,7 +44,10 @@ export function SharedMemoryView({ token }: { token: string }) {
           <h1 className="mt-3 font-heading text-3xl font-semibold">{memory.title}</h1>
           <p className="mt-1 font-handwriting text-2xl">{new Intl.DateTimeFormat("en", { month: "long", day: "numeric", year: "numeric" }).format(new Date(memory.date))}</p>
           {memory.description && <p className="mx-auto mt-4 max-w-prose whitespace-pre-wrap text-sm leading-7 text-[#594c45]">{memory.description}</p>}
-          <p className="mt-6 text-xs text-[#8b7b71]">A little memory shared with Replay ♡</p>
+          <Link href="/" aria-label="Replay home" className="mx-auto mt-6 flex w-fit flex-col items-center gap-2">
+            <ReplayLogo className="h-9 w-auto" />
+            <span className="text-xs text-[#8b7b71]">A little memory shared with Replay ♡</span>
+          </Link>
         </div>
       </article>
     </main>

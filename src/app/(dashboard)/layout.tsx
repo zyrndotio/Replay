@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
+import { AuthProviders } from "@/components/auth-providers";
 
 export const instant = false;
 
@@ -35,5 +36,9 @@ async function AuthenticatedDashboard({
     redirect("/api/auth/login");
   }
 
-  return <AppShell>{children}</AppShell>;
+  return (
+    <AuthProviders>
+      <AppShell>{children}</AppShell>
+    </AuthProviders>
+  );
 }

@@ -1,6 +1,8 @@
 "use client";
 
+import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { api } from "../../../convex/_generated/api";
+import { LockRemovalVerificationDialog } from "@/components/security/lock-removal-verification-dialog";
 import { useSpaceContext } from "@/components/spaces/space-context";
 import type { UserSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
@@ -20,9 +22,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { friendlyErrorMessage } from "@/lib/friendly-error";
+import type { LockVerificationProof } from "@/lib/security-types";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
-import { Check, ChevronDown, Copy, LockKeyhole, LockKeyholeOpen, Plus, UsersRound } from "lucide-react";
+import { Check, ChevronDown, Copy, LockKeyhole, LockKeyholeOpen, Plus, Trash2, UsersRound } from "lucide-react";
 import { useState } from "react";
 
 export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
@@ -32,6 +36,7 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
   const joinSpace = useMutation(api.spaces.joinSpace);
   const leaveSpace = useMutation(api.spaces.leaveSpace);
   const removeMember = useMutation(api.spaces.removeMember);
+  const deleteSpace = useMutation(api.spaces.deleteSpace);
   const toggleLock = useMutation(api.security.toggleSpaceLock);
   const { isAuthenticated } = useConvexAuth();
   const queryArgs = isAuthenticated ? {} : "skip";
@@ -40,6 +45,12 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<"create" | "join" | "manage">("create");
   const [managedSpaceId, setManagedSpaceId] = useState<UserSpace["_id"] | null>(null);
+  const [lockRemoval, setLockRemoval] = useState<{
+    spaceId: UserSpace["_id"];
+    kind: "unlock" | "delete" | "leave";
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<UserSpace | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [name, setName] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -83,7 +94,7 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
         setMessage("You joined the space.");
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not update your spaces.");
+      setError(friendlyErrorMessage(caught, "Could not update your spaces."));
     } finally {
       setBusy(false);
     }
@@ -97,6 +108,14 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
         ? "Leaving will transfer ownership to the longest-standing member. Continue?"
         : "Leave this shared space?";
     if (!window.confirm(warning)) return;
+    if (
+      managedSpace.role === "owner" &&
+      managedSpace.memberCount === 1 &&
+      managedSpace.isLocked
+    ) {
+      setLockRemoval({ kind: "leave", spaceId: managedSpace._id });
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -104,7 +123,7 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
       if (activeSpaceId === managedSpace._id) selectSpace(null);
       setDialogOpen(false);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not leave this space.");
+      setError(friendlyErrorMessage(caught, "Could not leave this space."));
     } finally {
       setBusy(false);
     }
@@ -120,7 +139,7 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
       await removeMember({ spaceId: managedSpace._id, userId });
       setMessage(`${member.displayName} was removed from the space.`);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not remove this member.");
+      setError(friendlyErrorMessage(caught, "Could not remove this member."));
     } finally {
       setBusy(false);
     }
@@ -138,16 +157,87 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
   async function toggleSpace(spaceId: typeof activeSpaceId, currentlyLocked: boolean) {
     if (!spaceId) return;
     setError("");
-    if (!security?.hasPin && !security?.webauthnCredentialId) {
+    if (!security?.hasPin && !security?.hasPasskey) {
       window.dispatchEvent(new Event("replay:open-settings"));
       setError("Set up your in-app lock in Account Settings before locking a space.");
       return;
     }
+    if (currentlyLocked) {
+      setLockRemoval({ kind: "unlock", spaceId });
+      return;
+    }
+    setBusy(true);
     try {
-      await toggleLock({ spaceId, isLocked: !currentlyLocked });
-      setMessage(currentlyLocked ? "Space lock turned off." : "Space will lock when you leave it.");
+      await toggleLock({ spaceId, isLocked: true });
+      setMessage("Space will lock when you leave it.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not change the space lock.");
+      setError(friendlyErrorMessage(caught, "Could not change the space lock."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteSpaceNow(
+    spaceId: UserSpace["_id"],
+    proof?: LockVerificationProof
+  ) {
+    setBusy(true);
+    setError("");
+    try {
+      await deleteSpace({ spaceId, ...proof });
+      selectSpace(null);
+      setManagedSpaceId(null);
+      setDeleteConfirmOpen(false);
+      setDialogOpen(false);
+      setMessage("");
+      window.dispatchEvent(new CustomEvent("replay:toast", {
+        detail: { message: "Space and its shared memories were deleted." },
+      }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmDeleteSpace() {
+    if (!deleteTarget) return;
+    if (deleteTarget.isLocked) {
+      setDeleteConfirmOpen(false);
+      setLockRemoval({ kind: "delete", spaceId: deleteTarget._id });
+      return;
+    }
+    try {
+      await deleteSpaceNow(deleteTarget._id);
+    } catch (caught) {
+      console.error("Could not delete the space:", caught);
+      setError(friendlyErrorMessage(caught, "Could not delete the space."));
+    }
+  }
+
+  async function verifySpaceAction(proof: LockVerificationProof) {
+    if (!lockRemoval) return;
+    const action = lockRemoval;
+    setBusy(true);
+    setError("");
+    try {
+      if (action.kind === "unlock") {
+        await toggleLock({ spaceId: action.spaceId, isLocked: false, ...proof });
+        setMessage("Space lock turned off.");
+      } else if (action.kind === "delete") {
+        await deleteSpaceNow(action.spaceId, proof);
+      } else {
+        await leaveSpace({ spaceId: action.spaceId, ...proof });
+        if (activeSpaceId === action.spaceId) selectSpace(null);
+        setManagedSpaceId(null);
+        setDialogOpen(false);
+        setMessage("Space and its shared memories were deleted.");
+      }
+      setLockRemoval(null);
+    } catch (caught) {
+      if (action.kind === "delete") console.error("Could not delete the space:", caught);
+      setError(friendlyErrorMessage(caught, "Could not verify this change."));
+      throw caught;
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -190,22 +280,8 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
                 {space.isLocked && <LockKeyhole className="size-3.5 text-primary" />}
                 {activeSpaceId === space._id && <Check className="size-4 text-primary" />}
               </DropdownMenuItem>
-              {space.role === "owner" && (
-                <DropdownMenuItem
-                  onClick={() => void toggleSpace(space._id, Boolean(space.isLocked))}
-                  className="ml-8 min-h-8 rounded-lg text-xs text-muted-foreground"
-                >
-                  {space.isLocked ? <LockKeyholeOpen className="size-3.5" /> : <LockKeyhole className="size-3.5" />}
-                  {space.isLocked ? "Turn off space lock" : "Lock this space"}
-                </DropdownMenuItem>
-              )}
-              {space.role === "owner" && (
-                <DropdownMenuItem onClick={() => void copyInvite(space.inviteCode)} className="ml-8 min-h-8 rounded-lg text-xs text-muted-foreground">
-                  <Copy className="size-3.5" /> Copy invite code
-                </DropdownMenuItem>
-              )}
               <DropdownMenuItem onClick={() => openMembers(space)} className="ml-8 min-h-8 rounded-lg text-xs text-muted-foreground">
-                <UsersRound className="size-3.5" /> Members and space settings
+                <UsersRound className="size-3.5" /> Manage space
               </DropdownMenuItem>
             </div>
           ))}
@@ -219,8 +295,8 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
           {!spacesLoaded && <p className="px-2 py-2 text-xs text-muted-foreground">Loading your spaces…</p>}
         </DropdownMenuContent>
       </DropdownMenu>
-      {message && <p role="status" className="mt-2 text-xs text-muted-foreground">{message}</p>}
-      {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
+      {message && <p role="status" className="mt-2 max-w-full break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{message}</p>}
+      {error && <p role="alert" className="mt-2 max-w-full break-words rounded-xl bg-destructive/10 p-2 text-xs text-destructive [overflow-wrap:anywhere]">{error}</p>}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-md rounded-3xl">
           <DialogHeader>
@@ -256,12 +332,35 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
                     <code className="font-mono text-lg tracking-[0.3em]">{managedSpace.inviteCode}</code>
                     <Button type="button" variant="outline" size="sm" onClick={() => void copyInvite(managedSpace.inviteCode)}><Copy className="size-4" /> Copy</Button>
                   </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-3 w-full justify-start"
+                    disabled={busy}
+                    onClick={() => void toggleSpace(managedSpace._id, Boolean(managedSpace.isLocked))}
+                  >
+                    {managedSpace.isLocked ? <LockKeyholeOpen className="size-4" /> : <LockKeyhole className="size-4" />}
+                    {managedSpace.isLocked ? "Turn off space lock" : "Lock this space"}
+                  </Button>
                 </div>
               )}
               {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
-              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+              {error && <p role="alert" className="max-w-full break-words rounded-xl bg-destructive/10 p-2 text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
               <div className="flex justify-between gap-2 border-t border-border pt-4">
                 <Button type="button" variant="destructive" onClick={() => void leaveSelectedSpace()} disabled={busy}>Leave space</Button>
+                {managedSpace.role === "owner" && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => {
+                      setDeleteTarget(managedSpace);
+                      setDeleteConfirmOpen(true);
+                    }}
+                    disabled={busy}
+                  >
+                    <Trash2 className="size-4" /> Delete space
+                  </Button>
+                )}
                 <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Done</Button>
               </div>
             </div>
@@ -279,7 +378,7 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
               </div>
             )}
             {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="max-w-full break-words text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={busy || dialogMode === "create" && !name.trim() || dialogMode === "join" && inviteCode.length !== 6}>
@@ -290,6 +389,64 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
           )}
         </DialogContent>
       </Dialog>
+      <AlertDialog.Root
+        open={deleteConfirmOpen}
+        onOpenChange={(open) => setDeleteConfirmOpen(open)}
+      >
+        <AlertDialog.Portal>
+          <AlertDialog.Backdrop className="fixed inset-0 z-[60] bg-black/35 backdrop-blur-sm" />
+          <AlertDialog.Viewport className="fixed inset-0 z-[60] grid place-items-center p-4">
+            <AlertDialog.Popup className="w-full max-w-md rounded-3xl border border-border bg-popover p-6 text-popover-foreground shadow-2xl">
+              <AlertDialog.Title className="font-heading text-xl font-semibold">
+                Delete {deleteTarget?.name ?? "this space"}?
+              </AlertDialog.Title>
+              <AlertDialog.Description className="mt-2 text-sm leading-6 text-muted-foreground">
+                This will remove all members and permanently delete shared memories in this group.
+              </AlertDialog.Description>
+              {error && <p role="alert" className="mt-3 max-w-full break-words text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
+              <div className="mt-6 flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeleteConfirmOpen(false)}
+                  disabled={busy}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => void confirmDeleteSpace()}
+                  disabled={busy || !deleteTarget}
+                >
+                  {busy ? "Deleting…" : "Delete space"}
+                </Button>
+              </div>
+            </AlertDialog.Popup>
+          </AlertDialog.Viewport>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
+      <LockRemovalVerificationDialog
+        open={lockRemoval !== null}
+        target={
+          lockRemoval?.kind === "unlock"
+            ? `space:${lockRemoval.spaceId}`
+            : lockRemoval
+              ? `delete-space:${lockRemoval.spaceId}`
+              : ""
+        }
+        title={
+          lockRemoval?.kind === "unlock"
+            ? "turn off this space lock"
+            : lockRemoval?.kind === "leave"
+              ? "leave and delete this locked space"
+              : "delete this locked space"
+        }
+        onOpenChange={(open) => {
+          if (!open) setLockRemoval(null);
+        }}
+        onVerified={verifySpaceAction}
+      />
     </>
   );
 }

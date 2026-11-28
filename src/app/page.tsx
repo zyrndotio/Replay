@@ -1,10 +1,20 @@
 import { LoginLink, RegisterLink, getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
-import { ArrowRight, BookHeart, Images, Sparkles } from "lucide-react";
+import { ArrowRight, BookHeart, Images } from "lucide-react";
 import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { ReplayLogo } from "@/components/brand/replay-logo";
 
-export const instant = false;
+export default function Home() {
+  return (
+    <Suspense fallback={<main className="min-h-screen bg-background" />}>
+      <HomeContent />
+    </Suspense>
+  );
+}
 
-export default async function Home() {
+async function HomeContent() {
+  await connection();
   const { isAuthenticated } = getKindeServerSession();
   const authenticated = await isAuthenticated();
 
@@ -12,9 +22,8 @@ export default async function Home() {
     <main className="relative flex min-h-screen flex-col overflow-hidden bg-background">
       <div aria-hidden className="pointer-events-none absolute -right-36 -top-40 size-[34rem] rounded-full bg-primary/10 blur-3xl" />
       <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-5 sm:px-8">
-        <Link href="/" className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-2xl bg-primary text-primary-foreground"><Sparkles className="size-5" /></span>
-          <span className="text-lg font-semibold tracking-tight">Replay</span>
+        <Link href="/" aria-label="Replay home" className="flex items-center">
+          <ReplayLogo className="h-12 w-auto" />
         </Link>
         <div className="flex items-center gap-3">
           {authenticated ? (

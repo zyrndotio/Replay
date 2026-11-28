@@ -8,7 +8,9 @@ import { SpaceSwitcher } from "@/components/spaces/space-switcher";
 import { VaultProvider, useVault } from "@/components/security/vault-context";
 import { UnlockGuard } from "@/components/security/unlock-guard";
 import { ModerationToast } from "@/components/moderation-toast";
+import { AppToast } from "@/components/app-toast";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { ReplayLogo } from "@/components/brand/replay-logo";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -18,7 +20,6 @@ import {
   LayoutDashboard,
   Plus,
   Settings2,
-  Sparkles,
   LockKeyhole,
 } from "lucide-react";
 import { useConvexAuth } from "convex/react";
@@ -102,14 +103,9 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-card/80 px-5 py-6 backdrop-blur md:flex">
-        <Link href="/dashboard" className="mb-9 flex items-center gap-3 px-2">
-          <span className="flex size-10 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-            <Sparkles className="size-5" />
-          </span>
-          <span>
-            <span className="block text-lg font-semibold tracking-tight">Replay</span>
-            <span className="block text-xs text-muted-foreground">Your life, remembered</span>
-          </span>
+        <Link href="/dashboard" aria-label="Replay home" className="mb-9 flex flex-col gap-1 px-2">
+          <ReplayLogo className="h-14 w-auto self-start" />
+          <span className="pl-1 text-xs text-muted-foreground">Your life, remembered</span>
         </Link>
         <div className="mb-4"><SpaceSwitcher /></div>
         <Button className="mb-7 h-11 w-full justify-start gap-2 rounded-xl" onClick={() => setCreateOpen(true)}>
@@ -147,10 +143,8 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
 
       <header className="fixed inset-x-0 top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/90 px-3 backdrop-blur md:hidden">
         <div className="flex min-w-0 items-center gap-2">
-          <Link href="/dashboard" className="flex shrink-0 items-center gap-2 font-semibold">
-            <span className="flex size-8 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <Sparkles className="size-4" />
-            </span>
+          <Link href="/dashboard" aria-label="Replay home" className="flex shrink-0 items-center gap-2 font-semibold">
+            <ReplayLogo iconOnly className="size-8" />
             <span className="hidden sm:inline">Replay</span>
           </Link>
           <SpaceSwitcher compact />
@@ -238,6 +232,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
         }}
       />
       <ModerationToast />
+      <AppToast />
     </>
   );
 }

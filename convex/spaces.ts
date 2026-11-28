@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { requireLockVerification } from "./lib/lockVerification";
 
 const MAX_MEMBERS = 5;
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -48,7 +49,6 @@ async function deleteSpaceData(ctx: MutationCtx, spaceId: Id<"spaces">) {
     .withIndex("by_space_and_date", (q) => q.eq("spaceId", spaceId))
     .collect();
   for (const memory of memories) {
-    await Promise.all(memory.storageIds.map((storageId) => ctx.storage.delete(storageId)));
     const [likes, comments] = await Promise.all([
       ctx.db
         .query("memoryLikes")
@@ -65,6 +65,13 @@ async function deleteSpaceData(ctx: MutationCtx, spaceId: Id<"spaces">) {
       ...likes.map((like) => ctx.db.delete(like._id)),
       ...comments.map((comment) => ctx.db.delete(comment._id)),
     ]);
+    for (const storageId of memory.storageIds) {
+      try {
+        await ctx.storage.delete(storageId);
+      } catch (error) {
+        if (await ctx.storage.getMetadata(storageId)) throw error;
+      }
+    }
     await ctx.db.delete(memory._id);
   }
   const members = await ctx.db
@@ -176,9 +183,59 @@ export const joinSpace = mutation({
   },
 });
 
+export const deleteSpace = mutation({
+  args: {
+    spaceId: v.id("spaces"),
+    pinHash: v.optional(v.string()),
+    passkeyVerified: v.optional(v.boolean()),
+    passkeyAssertion: v.optional(
+      v.object({
+        credentialId: v.string(),
+        clientDataJSON: v.string(),
+        authenticatorData: v.string(),
+        signature: v.string(),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    const identity = await requireIdentity(ctx);
+    const space = await ctx.db.get(args.spaceId);
+    if (!space || space.ownerId !== identity.subject) {
+      throw new Error("Only the space owner can delete this space.");
+    }
+    if (space.isLocked) {
+      if (args.passkeyVerified === true && !args.passkeyAssertion) {
+        throw new Error("Complete device passkey verification before deleting this space.");
+      }
+      if (args.passkeyVerified === false && args.passkeyAssertion) {
+        throw new Error("The passkey verification could not be confirmed.");
+      }
+      await requireLockVerification(
+        ctx,
+        identity.subject,
+        `delete-space:${args.spaceId}`,
+        args
+      );
+    }
+    await deleteSpaceData(ctx, args.spaceId);
+  },
+});
+
 export const leaveSpace = mutation({
-  args: { spaceId: v.id("spaces") },
-  handler: async (ctx, { spaceId }) => {
+  args: {
+    spaceId: v.id("spaces"),
+    pinHash: v.optional(v.string()),
+    passkeyAssertion: v.optional(
+      v.object({
+        credentialId: v.string(),
+        clientDataJSON: v.string(),
+        authenticatorData: v.string(),
+        signature: v.string(),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    const { spaceId } = args;
     const identity = await requireIdentity(ctx);
     const membership = await requireMember(ctx, spaceId, identity.subject);
     const space = await ctx.db.get(spaceId);
@@ -196,6 +253,14 @@ export const leaveSpace = mutation({
         await ctx.db.patch(spaceId, { ownerId: successor.userId });
         await ctx.db.patch(successor._id, { role: "owner" });
       } else {
+        if (space.isLocked) {
+          await requireLockVerification(
+            ctx,
+            identity.subject,
+            `delete-space:${spaceId}`,
+            args
+          );
+        }
         await deleteSpaceData(ctx, spaceId);
         return;
       }

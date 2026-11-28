@@ -9,6 +9,7 @@
  */
 
 import type * as interactions from "../interactions.js";
+import type * as lib_lockVerification from "../lib/lockVerification.js";
 import type * as memories from "../memories.js";
 import type * as moderation from "../moderation.js";
 import type * as profiles from "../profiles.js";
@@ -23,6 +24,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   interactions: typeof interactions;
+  "lib/lockVerification": typeof lib_lockVerification;
   memories: typeof memories;
   moderation: typeof moderation;
   profiles: typeof profiles;

@@ -7,6 +7,7 @@ import { useSpaceContext } from "@/components/spaces/space-context";
 import { MEMORY_CATEGORIES } from "@/lib/categories";
 import { checkTextSafety, CONTENT_SAFETY_MESSAGE, notifyModerationToast } from "@/lib/moderation";
 import { checkImageSafety } from "@/lib/image-moderation";
+import { friendlyErrorMessage } from "@/lib/friendly-error";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -150,12 +151,12 @@ function MemoryEditor({
           spaceId: activeSpaceId ?? undefined,
         });
       }
-      if (!activeSpaceId && security?.hasPin && memoryId && Boolean(memory?.isLocked) !== lockMemory) {
+      if (!activeSpaceId && (security?.hasPin || security?.hasPasskey) && memoryId && Boolean(memory?.isLocked) !== lockMemory) {
         await toggleMemoryLock({ memoryId, isLocked: lockMemory });
       }
       onSaved();
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "Something went wrong.";
+      const message = friendlyErrorMessage(caught, "Something went wrong.");
       if (message === CONTENT_SAFETY_MESSAGE) notifyModerationToast();
       setError(message);
     } finally {
@@ -327,26 +328,33 @@ function MemoryEditor({
             </div>
           )}
         </div>
-        {!activeSpaceId && security?.hasPin && (
+        {!activeSpaceId && (security?.hasPin || security?.hasPasskey) && (
           <label className="flex items-start gap-3 rounded-2xl border border-border bg-muted/40 p-3 text-sm">
             <input
               type="checkbox"
               checked={lockMemory}
+              disabled={Boolean(memory?.isLocked)}
               onChange={(event) => setLockMemory(event.target.checked)}
               className="mt-1 accent-primary"
             />
             <span>
-              <span className="block font-medium">Lock this private memory</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">Ask for your in-app backup code or device passkey before showing it.</span>
+              <span className="block font-medium">
+                {memory?.isLocked ? "This private memory is locked" : "Lock this private memory"}
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                {memory?.isLocked
+                  ? "Open the memory and verify with your passkey or backup code to remove its lock."
+                  : "Ask for your in-app backup code or device passkey before showing it."}
+              </span>
             </span>
           </label>
         )}
-        {!activeSpaceId && !security?.hasPin && (
+        {!activeSpaceId && !security?.hasPin && !security?.hasPasskey && (
           <button type="button" onClick={() => window.dispatchEvent(new Event("replay:open-settings"))} className="text-left text-xs text-muted-foreground underline underline-offset-4">
             Set up an in-app lock in Account Settings to protect this memory.
           </button>
         )}
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="max-w-full break-words text-sm text-destructive [overflow-wrap:anywhere]">{error}</p>}
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <Button type="button" variant="outline" onClick={onCancel}>
             Cancel

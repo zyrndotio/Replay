@@ -16,9 +16,12 @@ import {
 import { ShareMemoryModal } from "@/components/share-memory-modal";
 import { MemoryCommentsSection, MemoryInteractionActions } from "@/components/memory-interactions";
 import { UnlockGuard } from "@/components/security/unlock-guard";
+import { LockRemovalVerificationDialog } from "@/components/security/lock-removal-verification-dialog";
+import type { LockVerificationProof } from "@/lib/security-types";
 import { useVault } from "@/components/security/vault-context";
 import { useMutation, useQuery } from "convex/react";
-import { Bookmark, CalendarDays, Image as ImageIcon, LoaderCircle, LockKeyhole, LockKeyholeOpen, Pencil, Share2, Sparkles, Trash2 } from "lucide-react";
+import { Bookmark, CalendarDays, Image as ImageIcon, LoaderCircle, LockKeyhole, LockKeyholeOpen, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { friendlyErrorMessage } from "@/lib/friendly-error";
 import { useState } from "react";
 
 export function MemoryCard({ memory }: { memory: Memory }) {
@@ -30,14 +33,14 @@ export function MemoryCard({ memory }: { memory: Memory }) {
   const decorated = polaroid && profile?.scrapbookDecorations !== false;
   return (
     <>
-      <article className={`group relative overflow-hidden rounded-3xl border border-border shadow-[0_8px_24px_rgba(74,49,38,0.08)] transition duration-300 hover:-translate-y-1 hover:rotate-[0.3deg] hover:shadow-[0_16px_34px_rgba(74,49,38,0.15)] ${polaroid ? "bg-white p-2 text-[#3d342e]" : "bg-card"}`}>
+      <article className={`group relative overflow-hidden rounded-3xl border border-border shadow-[0_8px_24px_rgba(27,18,33,0.07)] transition duration-300 hover:-translate-y-1 hover:rotate-[0.3deg] hover:shadow-[0_16px_34px_rgba(27,18,33,0.14)] ${polaroid ? "bg-card p-2 text-card-foreground" : "bg-card"}`}>
         <button
           type="button"
           onClick={() => setDetailsOpen(true)}
           className="block w-full text-left"
           aria-label={isLocked ? "Open locked private memory" : `View memory: ${memory.title}`}
         >
-          <div className={`relative aspect-[4/3] overflow-hidden ${polaroid ? "rounded-sm bg-[#f7eee3]" : "rounded-t-3xl bg-muted"}`}>
+          <div className={`relative aspect-[4/3] overflow-hidden ${polaroid ? "rounded-sm bg-muted" : "rounded-t-3xl bg-muted"}`}>
             {memory.imageUrls[0] ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -58,8 +61,8 @@ export function MemoryCard({ memory }: { memory: Memory }) {
               </>
             )}
             {isLocked && (
-              <span className="absolute inset-0 flex items-center justify-center bg-[#3d342e]/15">
-                <span className="flex size-11 items-center justify-center rounded-full bg-white/90 text-[#5b4940] shadow"><LockKeyhole className="size-5" /></span>
+              <span className="absolute inset-0 flex items-center justify-center bg-foreground/15">
+              <span className="flex size-11 items-center justify-center rounded-full bg-card/95 text-foreground shadow"><LockKeyhole className="size-5" /></span>
               </span>
             )}
             {memory.storageIds.length > 1 && (
@@ -68,7 +71,7 @@ export function MemoryCard({ memory }: { memory: Memory }) {
               </span>
             )}
           </div>
-          <div className={`space-y-3 p-3 sm:p-4 ${polaroid ? "pb-5" : "p-4 sm:p-5"}`}>
+          <div className={`space-y-3 p-4 sm:p-5 ${polaroid ? "pb-6" : ""}`}>
             <div className="flex items-center justify-between gap-2">
               {isLocked ? (
                 <Badge variant="secondary">Private</Badge>
@@ -125,7 +128,7 @@ function FavoriteButton({ memory }: { memory: Memory }) {
     try {
       await toggleFavorite({ id: memory._id });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not update favorite.");
+      setError(friendlyErrorMessage(caught, "Could not update favorite."));
     } finally {
       setBusy(false);
     }
@@ -147,7 +150,7 @@ function FavoriteButton({ memory }: { memory: Memory }) {
           <Bookmark className={`size-4 ${memory.isFavorite ? "fill-rose-500 text-rose-500" : ""}`} />
         )}
       </button>
-      {error && <span role="alert" className="absolute right-0 top-full mt-2 w-40 rounded bg-background p-2 text-xs text-destructive shadow">{error}</span>}
+      {error && <span role="alert" className="absolute right-0 top-full mt-2 max-w-[min(16rem,calc(100vw-2rem))] break-words rounded bg-background p-2 text-xs text-destructive shadow [overflow-wrap:anywhere]">{error}</span>}
     </>
   );
 }
@@ -169,6 +172,7 @@ export function MemoryDetailsDialog({
   const [deleting, setDeleting] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [lockBusy, setLockBusy] = useState(false);
+  const [lockVerificationOpen, setLockVerificationOpen] = useState(false);
   const [error, setError] = useState("");
 
   const scope = memory ? `memory:${memory._id}` : "";
@@ -184,13 +188,32 @@ export function MemoryDetailsDialog({
       await deleteMemory({ id: memory._id });
       onOpenChange(false);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not delete this memory.");
+      setError(friendlyErrorMessage(caught, "Could not delete this memory."));
     } finally {
       setDeleting(false);
     }
   }
 
   if (!memory) return null;
+  const currentMemory = memory;
+
+  async function changeMemoryLock(
+    isLocked: boolean,
+    proof?: LockVerificationProof,
+    reportVerificationFailure = false
+  ) {
+    setLockBusy(true);
+    setError("");
+    try {
+      await toggleMemoryLock({ memoryId: currentMemory._id, isLocked, ...proof });
+      if (isLocked) unlock(scope);
+    } catch (caught) {
+      setError(friendlyErrorMessage(caught, "Could not change the memory lock."));
+      if (reportVerificationFailure) throw caught;
+    } finally {
+      setLockBusy(false);
+    }
+  }
 
   return (
     <>
@@ -204,73 +227,95 @@ export function MemoryDetailsDialog({
         }}
       />
       <Dialog open={open && allowed} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[90dvh] max-w-3xl overflow-y-auto rounded-3xl p-0">
-          <DialogHeader className="px-6 pt-6">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">{memory.category}</Badge>
-              <span className="text-sm text-muted-foreground">
-                {formatMemoryDate(memory.date)}
-              </span>
-            </div>
-            <DialogTitle className="pr-8 text-2xl">{memory.title}</DialogTitle>
-            <DialogDescription className="whitespace-pre-wrap text-left">
-              {memory.description || "No story added yet."}
-            </DialogDescription>
-          </DialogHeader>
-          {memory.imageUrls.some(Boolean) && (
-            <div className="grid gap-2 px-6 sm:grid-cols-2">
-              {memory.imageUrls.map((url, index) =>
-                url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    key={`${memory.storageIds[index]}-${index}`}
-                    src={url}
-                    alt={`${memory.title} photo ${index + 1}`}
-                    className="max-h-[28rem] w-full rounded-2xl bg-muted object-cover"
-                  />
-                ) : null
+        <DialogContent className="max-h-[90dvh] w-[95vw] overflow-y-auto rounded-3xl p-4 sm:max-w-[760px] sm:p-6">
+          <div className="grid min-w-0 gap-5 md:grid-cols-2 md:gap-7">
+            <div className="min-w-0 space-y-3">
+              {memory.imageUrls.some(Boolean) ? (
+                <div className="space-y-3">
+                  {memory.imageUrls.map((url, index) =>
+                    url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={`${memory.storageIds[index]}-${index}`}
+                        src={url}
+                        alt={`${memory.title} photo ${index + 1}`}
+                        className={`w-full rounded-2xl bg-muted object-cover ${index === 0 ? "aspect-[4/3]" : "max-h-64"}`}
+                      />
+                    ) : null
+                  )}
+                </div>
+              ) : (
+                <div className="flex aspect-[4/3] items-center justify-center rounded-2xl bg-muted text-sm text-muted-foreground">
+                  A moment worth keeping
+                </div>
               )}
             </div>
-          )}
-          <MemoryCommentsSection memoryId={memory._id} active={open && allowed} />
-          {error && <p role="alert" className="px-6 text-sm text-destructive">{error}</p>}
-          <div className="flex flex-wrap justify-between gap-2 border-t border-border px-6 py-4">
-            <div className="flex flex-wrap gap-2">
-              {memory.spaceId === undefined && security?.hasPin && (
-                <Button variant="outline" disabled={lockBusy} onClick={async () => {
-                  setLockBusy(true);
-                  setError("");
-                  try {
-                    await toggleMemoryLock({ memoryId: memory._id, isLocked: !memory.isLocked });
-                    if (!memory.isLocked) unlock(scope);
-                  } catch (caught) {
-                    setError(caught instanceof Error ? caught.message : "Could not change the memory lock.");
-                  } finally {
-                    setLockBusy(false);
-                  }
-                }}>
-                  {memory.isLocked ? <LockKeyholeOpen className="size-4" /> : <LockKeyhole className="size-4" />}
-                  {memory.isLocked ? "Unlock memory" : "Lock memory"}
+            <div className="min-w-0 space-y-4">
+              <DialogHeader className="text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary">{memory.category}</Badge>
+                  <span className="text-sm text-muted-foreground">
+                    {formatMemoryDate(memory.date)}
+                  </span>
+                </div>
+                <DialogTitle className="break-words pr-8 text-2xl">{memory.title}</DialogTitle>
+                <DialogDescription className="whitespace-pre-wrap break-words text-left">
+                  {memory.description || "No story added yet."}
+                </DialogDescription>
+              </DialogHeader>
+              <MemoryInteractionActions
+                memoryId={memory._id}
+                onComment={() => document.getElementById(`memory-comment-${memory._id}`)?.focus()}
+                onShare={!memory.spaceId ? () => setSharing(true) : undefined}
+              />
+              <MemoryCommentsSection
+                memoryId={memory._id}
+                active={open && allowed}
+                compact
+              />
+              {error && (
+                <p role="alert" className="max-w-full break-words text-sm text-destructive [overflow-wrap:anywhere]">
+                  {error}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+                {memory.spaceId === undefined && (security?.hasPin || security?.hasPasskey) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={lockBusy}
+                    onClick={() => {
+                      if (memory.isLocked) setLockVerificationOpen(true);
+                      else void changeMemoryLock(true);
+                    }}
+                  >
+                    {memory.isLocked ? <LockKeyholeOpen className="size-4" /> : <LockKeyhole className="size-4" />}
+                    {memory.isLocked ? "Remove lock" : "Lock"}
+                  </Button>
+                )}
+                <Button variant="destructive" size="sm" onClick={handleDelete} disabled={deleting}>
+                  {deleting ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                  Delete
                 </Button>
-              )}
-              {!memory.spaceId && (
-                <Button variant="outline" onClick={() => setSharing(true)}><Share2 className="size-4" /> Share</Button>
-              )}
-              <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
-                {deleting ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                Delete
-              </Button>
+                <Button size="sm" className="ml-auto" onClick={() => {
+                  onOpenChange(false);
+                  setEditing(true);
+                }}>
+                  <Pencil className="size-4" /> Edit
+                </Button>
+              </div>
             </div>
-            <Button onClick={() => {
-              onOpenChange(false);
-              setEditing(true);
-            }}>
-              <Pencil className="size-4" /> Edit memory
-            </Button>
           </div>
         </DialogContent>
       </Dialog>
       {!memory.spaceId && <ShareMemoryModal memory={memory} open={sharing} onOpenChange={setSharing} />}
+      <LockRemovalVerificationDialog
+        open={lockVerificationOpen}
+        target={`memory:${memory._id}`}
+        title={`remove the lock from ${memory.title}`}
+        onOpenChange={setLockVerificationOpen}
+        onVerified={(proof) => changeMemoryLock(false, proof, true)}
+      />
       <CreateMemoryModal
         open={editing}
         onOpenChange={setEditing}

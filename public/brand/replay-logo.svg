@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" role="img" aria-labelledby="title">
+  <title id="title">Replay logo</title>
+  <defs>
+    <linearGradient id="logoPhoto" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#FFB5A7"/>
+      <stop offset="1" stop-color="#F6A86D"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(24 20) rotate(-5 92 96)">
+    <rect x="16" y="8" width="154" height="180" rx="18" fill="#F7EEE2" stroke="#3D342E" stroke-width="6"/>
+    <rect x="32" y="25" width="122" height="119" rx="8" fill="url(#logoPhoto)"/>
+    <path d="M121 56a47 47 0 1 1-15-9" fill="none" stroke="#3D342E" stroke-width="17" stroke-linecap="round"/>
+    <path d="m96 33 27 11-21 20z" fill="#3D342E" stroke="#3D342E" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M94 108c-4-4-17-12-17-23 0-12 15-17 22-7 7-10 22-5 22 7 0 11-13 19-22 27z" fill="#FFFBF5"/>
+  </g>
+  <text x="210" y="155" fill="#3D342E" font-family="Fraunces, Georgia, serif" font-size="120" font-weight="700" letter-spacing="-5">Replay</text>
+  <path d="M668 48c2 12 8 18 20 20-12 2-18 8-20 20-2-12-8-18-20-20 12-2 18-8 20-20z" fill="#FFB5A7"/>
+</svg>

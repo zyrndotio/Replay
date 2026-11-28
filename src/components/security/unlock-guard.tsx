@@ -11,7 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { fromBase64Url, hashBackupCode } from "@/lib/vault-crypto";
+import { friendlyErrorMessage } from "@/lib/friendly-error";
+import { fromBase64Url, hashBackupCode, toBase64Url } from "@/lib/vault-crypto";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { Fingerprint, LockKeyhole, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -38,11 +39,14 @@ export function UnlockGuard({
     isAuthenticated ? {} : "skip"
   );
   const verifyPinHash = useMutation(api.security.verifyPinHash);
+  const beginPasskeyVerification = useMutation(api.security.beginPasskeyVerification);
+  const completePasskeyVerification = useMutation(api.security.completePasskeyVerification);
   const { unlock } = useVault();
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const triedPasskey = useRef(false);
+  const abortController = useRef<AbortController | null>(null);
 
   const callbacks = useRef({ onOpenChange, onUnlocked });
   useEffect(() => {
@@ -57,36 +61,76 @@ export function UnlockGuard({
     setError("");
   }, [scope, unlock]);
 
+  const requestPasskey = useCallback(async () => {
+    if (!security?.webauthnCredentialId) return;
+    if (!window.isSecureContext || !navigator.credentials) {
+      setError("Passkeys need a secure browser. Use your six-digit backup code.");
+      return;
+    }
+    const controller = new AbortController();
+    abortController.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const { challenge, credentialId } = await beginPasskeyVerification({
+        target: scope,
+        origin: window.location.origin,
+        rpId: window.location.hostname,
+      });
+      const credential = await navigator.credentials.get({
+        publicKey: {
+          challenge: fromBase64Url(challenge),
+          allowCredentials: [{ type: "public-key", id: fromBase64Url(credentialId) }],
+          userVerification: "required",
+          timeout: 60_000,
+        },
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (
+        !(credential instanceof PublicKeyCredential) ||
+        !(credential.response instanceof AuthenticatorAssertionResponse)
+      ) {
+        throw new Error("Your device did not return a passkey verification.");
+      }
+      const response = credential.response;
+      await completePasskeyVerification({
+        target: scope,
+        passkeyAssertion: {
+          credentialId: toBase64Url(credential.rawId),
+          clientDataJSON: toBase64Url(response.clientDataJSON),
+          authenticatorData: toBase64Url(response.authenticatorData),
+          signature: toBase64Url(response.signature),
+        },
+      });
+      if (!controller.signal.aborted) finishUnlock();
+    } catch (caught) {
+      if (!controller.signal.aborted && !(caught instanceof Error && caught.name === "AbortError")) {
+        setError(friendlyErrorMessage(caught, "Passkey verification failed. Use your backup code."));
+      }
+    } finally {
+      setBusy(false);
+      if (abortController.current === controller) abortController.current = null;
+    }
+  }, [
+    beginPasskeyVerification,
+    completePasskeyVerification,
+    finishUnlock,
+    scope,
+    security?.webauthnCredentialId,
+  ]);
+
   useEffect(() => {
     if (!open) {
       triedPasskey.current = false;
+      abortController.current?.abort();
       return;
     }
     const credentialId = security?.webauthnCredentialId;
     if (!credentialId || triedPasskey.current) return;
     triedPasskey.current = true;
-    if (!window.isSecureContext || !navigator.credentials) return;
-    let active = true;
-    const controller = new AbortController();
-    navigator.credentials.get({
-      publicKey: {
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
-        allowCredentials: [{ type: "public-key", id: fromBase64Url(credentialId) }],
-        userVerification: "required",
-        timeout: 60_000,
-      },
-      signal: controller.signal,
-    }).then((credential) => {
-      if (active && credential instanceof PublicKeyCredential) finishUnlock();
-    }).catch(() => {
-      if (active) setError("Passkey cancelled or unavailable. Use your backup code.");
-    });
-    return () => {
-      active = false;
-      controller.abort();
-      triedPasskey.current = false;
-    };
-  }, [finishUnlock, open, security?.webauthnCredentialId]);
+    void requestPasskey();
+  }, [open, requestPasskey, security?.webauthnCredentialId]);
 
   async function unlockWithPin() {
     if (!security?.pinSalt || pin.length !== 6) return;
@@ -101,7 +145,7 @@ export function UnlockGuard({
         setError("That backup code didn’t match. Please try again.");
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not verify the backup code.");
+      setError(friendlyErrorMessage(caught, "Could not verify the backup code."));
     } finally {
       setBusy(false);
     }
@@ -118,7 +162,7 @@ export function UnlockGuard({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {security?.webauthnCredentialId && <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground"><Fingerprint className="size-4" /> Your device will prompt for a passkey. You can also use your backup code.</p>}
-        {error && <Alert variant="destructive"><AlertTitle>Couldn’t unlock</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+        {error && <Alert variant="destructive" className="min-w-0 max-w-full break-words"><AlertTitle>Couldn’t unlock</AlertTitle><AlertDescription className="max-w-full break-words [overflow-wrap:anywhere]">{error}</AlertDescription></Alert>}
         {!security ? (
           <p className="text-center text-sm text-muted-foreground">Loading your lock settings…</p>
         ) : security.pinSalt ? (
