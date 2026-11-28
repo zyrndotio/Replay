@@ -1,0 +1,10 @@
+{
+  "routes": [
+    { "path": "/", "title": "Replay" },
+    { "path": "/dashboard", "title": "Dashboard" },
+    { "path": "/timeline", "title": "Timeline" },
+    { "path": "/gallery", "title": "Gallery" },
+    { "path": "/favorites", "title": "Favorites" },
+    { "path": "/share/[token]", "title": "Shared memory" }
+  ]
+}

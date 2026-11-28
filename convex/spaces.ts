@@ -113,7 +113,8 @@ export const createSpace = mutation({
 export const getUserSpaces = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await requireIdentity(ctx);
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return [];
     const memberships = await ctx.db
       .query("spaceMembers")
       .withIndex("by_user", (q) => q.eq("userId", identity.subject))

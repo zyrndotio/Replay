@@ -182,7 +182,7 @@ export function LockRemovalVerificationDialog({
           <p className="text-center text-sm text-muted-foreground">
             Loading your security settings…
           </p>
-        ) : security.webauthnCredentialId || security.pinSalt ? (
+        ) : security && (security.webauthnCredentialId || security.pinSalt) ? (
           <div className="space-y-5">
             {security.webauthnCredentialId && (
               <div className="space-y-2">

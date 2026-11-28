@@ -10,6 +10,18 @@ async function requireUserId(ctx: QueryCtx | MutationCtx) {
   return identity.subject;
 }
 
+async function getOptionalUserId(ctx: QueryCtx) {
+  return (await ctx.auth.getUserIdentity())?.subject ?? null;
+}
+
+async function deleteStorageIfPresent(ctx: MutationCtx, storageId: Id<"_storage">) {
+  try {
+    await ctx.storage.delete(storageId);
+  } catch (error) {
+    if (await ctx.storage.getMetadata(storageId)) throw error;
+  }
+}
+
 async function requireSpaceMember(
   ctx: QueryCtx | MutationCtx,
   userId: string,
@@ -183,7 +195,7 @@ export const updateMemory = mutation({
       await Promise.all(
         memory.storageIds
           .filter((storageId) => !retainedStorageIds.has(storageId))
-          .map((storageId) => ctx.storage.delete(storageId))
+          .map((storageId) => deleteStorageIfPresent(ctx, storageId))
       );
     }
     await ctx.db.patch(id, {
@@ -203,7 +215,7 @@ export const deleteMemory = mutation({
     if (!memory) throw new Error("Memory not found.");
     await requireMemoryAccess(ctx, memory, userId, true);
     await Promise.all(
-      memory.storageIds.map((storageId) => ctx.storage.delete(storageId))
+      memory.storageIds.map((storageId) => deleteStorageIfPresent(ctx, storageId))
     );
     const [likes, comments] = await Promise.all([
       ctx.db
@@ -298,7 +310,8 @@ export const getMemories = query({
     spaceId: v.optional(v.id("spaces")),
   },
   handler: async (ctx, { category, search, onlyFavorites, spaceId }) => {
-    const userId = await requireUserId(ctx);
+    const userId = await getOptionalUserId(ctx);
+    if (!userId) return [];
     let memories = await getScopedMemories(
       ctx,
       userId,
@@ -315,7 +328,8 @@ export const getMemories = query({
 export const getUserCategories = query({
   args: { spaceId: v.optional(v.id("spaces")) },
   handler: async (ctx, { spaceId }) => {
-    const userId = await requireUserId(ctx);
+    const userId = await getOptionalUserId(ctx);
+    if (!userId) return [];
     const memories = await getScopedMemories(ctx, userId, spaceId);
     return [...new Set(memories.map((memory) => memory.category))]
       .filter(Boolean)
@@ -326,7 +340,8 @@ export const getUserCategories = query({
 export const getDashboardStats = query({
   args: { spaceId: v.optional(v.id("spaces")) },
   handler: async (ctx, { spaceId }) => {
-    const userId = await requireUserId(ctx);
+    const userId = await getOptionalUserId(ctx);
+    if (!userId) return null;
     const memories = await getScopedMemories(ctx, userId, spaceId);
     memories.sort((a, b) => b.date - a.date);
 

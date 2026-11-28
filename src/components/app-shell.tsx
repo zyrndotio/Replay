@@ -141,7 +141,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <header className="fixed inset-x-0 top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/90 px-3 backdrop-blur md:hidden">
+      <header className="fixed inset-x-0 top-0 z-30 flex h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between border-b border-border bg-background/90 px-3 pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
         <div className="flex min-w-0 items-center gap-2">
           <Link href="/dashboard" aria-label="Replay home" className="flex shrink-0 items-center gap-2 font-semibold">
             <ReplayLogo iconOnly className="size-8" />
@@ -157,20 +157,29 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
               <AvatarFallback>{profile?.nickname?.[0] ?? user?.given_name?.[0] ?? "R"}</AvatarFallback>
             </Avatar>
           </button>
-          <Button size="sm" className="rounded-full" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" /> New
-          </Button>
         </div>
       </header>
 
       <nav
-        className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-end border-t border-border bg-background/95 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
         aria-label="Mobile navigation"
       >
-        {navigation.map((item) => navLink(item, true))}
+        {navigation.slice(0, 2).map((item) => navLink(item, true))}
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
+          className="-mt-7 flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-[10px] font-semibold text-primary"
+          aria-label="Create a new memory"
+        >
+          <span className="flex size-14 items-center justify-center rounded-full border-4 border-background bg-primary text-primary-foreground shadow-lg shadow-primary/25">
+            <Plus className="size-6" />
+          </span>
+          <span>New memory</span>
+        </button>
+        {navigation.slice(2).map((item) => navLink(item, true))}
       </nav>
 
-      <main className="min-h-screen pt-20 pb-24 md:ml-64 md:pt-0 md:pb-10">
+      <main className="min-h-screen pt-[calc(5rem+env(safe-area-inset-top))] pb-24 md:ml-64 md:pt-0 md:pb-10">
         <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 md:px-8 md:py-10">
           {convexLoading ? (
             <p className="py-16 text-center text-sm text-muted-foreground">

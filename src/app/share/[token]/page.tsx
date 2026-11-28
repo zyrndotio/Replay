@@ -4,7 +4,7 @@ export const instant = false;
 
 export default async function SharedMemoryPage({
   params,
-}: PageProps<"/share/[token]">) {
+}: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   return <SharedMemoryView token={token} />;
 }

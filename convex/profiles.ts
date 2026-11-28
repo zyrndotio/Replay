@@ -11,7 +11,8 @@ async function requireUserId(ctx: { auth: { getUserIdentity: () => Promise<{ sub
 export const getMyProfile = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await requireUserId(ctx);
+    const userId = (await ctx.auth.getUserIdentity())?.subject;
+    if (!userId) return null;
     const profile = await ctx.db
       .query("userProfiles")
       .withIndex("by_user", (q) => q.eq("userId", userId))

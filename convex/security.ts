@@ -41,7 +41,8 @@ async function requireConfiguredLockMethod(ctx: MutationCtx, userId: string) {
 export const getMySecurity = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await requireUserId(ctx);
+    const userId = (await ctx.auth.getUserIdentity())?.subject;
+    if (!userId) return null;
     const security = await ctx.db
       .query("userSecurity")
       .withIndex("by_user", (q) => q.eq("userId", userId))

@@ -3,6 +3,13 @@ import { Caveat, Fraunces, Nunito, Quicksand } from "next/font/google";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#FAF7F2",
+} as const;
+
 const headingFont = Quicksand({
   variable: "--font-quicksand",
   subsets: ["latin"],
@@ -45,7 +52,7 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"

@@ -36,7 +36,8 @@ async function requireMemoryAccess(
 export const getSummary = query({
   args: { memoryId: v.id("memories") },
   handler: async (ctx, { memoryId }) => {
-    const identity = await requireIdentity(ctx);
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
     await requireMemoryAccess(ctx, memoryId, identity.subject);
     const [likes, comments, myLike] = await Promise.all([
       ctx.db
@@ -65,7 +66,8 @@ export const getSummary = query({
 export const getComments = query({
   args: { memoryId: v.id("memories") },
   handler: async (ctx, { memoryId }) => {
-    const identity = await requireIdentity(ctx);
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return [];
     await requireMemoryAccess(ctx, memoryId, identity.subject);
     const comments = await ctx.db
       .query("memoryComments")
