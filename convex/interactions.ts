@@ -9,7 +9,34 @@ type InteractionCtx = QueryCtx | MutationCtx;
 async function requireIdentity(ctx: InteractionCtx) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new Error("You must be signed in to interact with memories.");
+  const profile = await ctx.db
+    .query("userProfiles")
+    .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+    .first();
+  if (profile?.isDeactivated) throw new Error("Reactivate your journal to continue.");
   return identity;
+}
+
+async function areFriends(
+  ctx: InteractionCtx,
+  userId: string,
+  friendId: string
+) {
+  const [forward, reverse] = await Promise.all([
+    ctx.db
+      .query("friendConnections")
+      .withIndex("by_pair", (q) =>
+        q.eq("requesterId", userId).eq("recipientId", friendId)
+      )
+      .first(),
+    ctx.db
+      .query("friendConnections")
+      .withIndex("by_pair", (q) =>
+        q.eq("requesterId", friendId).eq("recipientId", userId)
+      )
+      .first(),
+  ]);
+  return forward?.status === "accepted" || reverse?.status === "accepted";
 }
 
 async function requireMemoryAccess(
@@ -19,8 +46,19 @@ async function requireMemoryAccess(
 ): Promise<Doc<"memories">> {
   const memory = await ctx.db.get(memoryId);
   if (!memory) throw new Error("Memory not found.");
+  const authorProfile = await ctx.db
+    .query("userProfiles")
+    .withIndex("by_user", (q) => q.eq("userId", memory.userId))
+    .first();
+  if (authorProfile?.isDeactivated) throw new Error("This memory is private now.");
   if (!memory.spaceId) {
-    if (memory.userId !== userId) throw new Error("Memory not found.");
+    if (
+      memory.userId !== userId &&
+      ((memory.audience ?? "private") !== "friends" ||
+        !(await areFriends(ctx, memory.userId, userId)))
+    ) {
+      throw new Error("Memory not found.");
+    }
     return memory;
   }
   const membership = await ctx.db
@@ -38,8 +76,13 @@ export const getSummary = query({
   handler: async (ctx, { memoryId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
+    const profile = await ctx.db
+      .query("userProfiles")
+      .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+      .first();
+    if (profile?.isDeactivated) return null;
     await requireMemoryAccess(ctx, memoryId, identity.subject);
-    const [likes, comments, myLike] = await Promise.all([
+    const [likes, comments, myLike, reactions] = await Promise.all([
       ctx.db
         .query("memoryLikes")
         .withIndex("by_memory_and_user", (q) => q.eq("memoryId", memoryId))
@@ -54,11 +97,29 @@ export const getSummary = query({
           q.eq("memoryId", memoryId).eq("userId", identity.subject)
         )
         .first(),
+      ctx.db
+        .query("memoryReactions")
+        .withIndex("by_memory_and_user", (q) => q.eq("memoryId", memoryId))
+        .collect(),
     ]);
+    const reactionCounts = new Map<string, number>();
+    let myReaction: string | null = null;
+    for (const reaction of reactions) {
+      reactionCounts.set(
+        reaction.emoji,
+        (reactionCounts.get(reaction.emoji) ?? 0) + 1
+      );
+      if (reaction.userId === identity.subject) myReaction = reaction.emoji;
+    }
     return {
       likeCount: likes.length,
       commentCount: comments.length,
       isLiked: Boolean(myLike),
+      reactions: [...reactionCounts.entries()].map(([emoji, count]) => ({
+        emoji,
+        count,
+      })),
+      myReaction,
     };
   },
 });
@@ -68,6 +129,11 @@ export const getComments = query({
   handler: async (ctx, { memoryId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    const profile = await ctx.db
+      .query("userProfiles")
+      .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+      .first();
+    if (profile?.isDeactivated) return [];
     await requireMemoryAccess(ctx, memoryId, identity.subject);
     const comments = await ctx.db
       .query("memoryComments")
@@ -109,6 +175,44 @@ export const toggleLike = mutation({
       createdAt: Date.now(),
     });
     return true;
+  },
+});
+
+export const toggleReaction = mutation({
+  args: {
+    memoryId: v.id("memories"),
+    emoji: v.union(
+      v.literal("❤️"),
+      v.literal("🥹"),
+      v.literal("😂"),
+      v.literal("✨"),
+      v.literal("🥳")
+    ),
+  },
+  handler: async (ctx, { memoryId, emoji }) => {
+    const identity = await requireIdentity(ctx);
+    await requireMemoryAccess(ctx, memoryId, identity.subject);
+    const existing = await ctx.db
+      .query("memoryReactions")
+      .withIndex("by_memory_and_user", (q) =>
+        q.eq("memoryId", memoryId).eq("userId", identity.subject)
+      )
+      .first();
+    if (existing?.emoji === emoji) {
+      await ctx.db.delete(existing._id);
+      return null;
+    }
+    if (existing) {
+      await ctx.db.patch(existing._id, { emoji, createdAt: Date.now() });
+    } else {
+      await ctx.db.insert("memoryReactions", {
+        memoryId,
+        userId: identity.subject,
+        emoji,
+        createdAt: Date.now(),
+      });
+    }
+    return emoji;
   },
 });
 

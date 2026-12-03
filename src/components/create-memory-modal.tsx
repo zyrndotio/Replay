@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { Memory } from "@/lib/memory-types";
@@ -7,6 +8,14 @@ import { useSpaceContext } from "@/components/spaces/space-context";
 import { MEMORY_CATEGORIES } from "@/lib/categories";
 import { checkTextSafety, CONTENT_SAFETY_MESSAGE, notifyModerationToast } from "@/lib/moderation";
 import { checkImageSafety } from "@/lib/image-moderation";
+import {
+  formatFileSize,
+  getMediaType,
+  getUploadMimeType,
+  optimizeImage,
+  validateMediaFile,
+} from "@/lib/media";
+import type { MemoryAttachment, MediaType } from "@/lib/media";
 import { friendlyErrorMessage } from "@/lib/friendly-error";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,8 +29,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useMutation, useQuery } from "convex/react";
-import { ImagePlus, LoaderCircle, X } from "lucide-react";
+import { AudioLines, FileText, ImagePlus, LoaderCircle, Video, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useAction } from "convex/react";
 
 type CreateMemoryModalProps = {
   open: boolean;
@@ -64,9 +74,10 @@ function MemoryEditor({
   onCancel: () => void;
   onSaved: () => void;
 }) {
-  const generateUploadUrl = useMutation(api.memories.generateUploadUrl);
+  const generateUploadUrls = useAction(api.r2.generateUploadUrls);
+  const discardUploads = useAction(api.r2.discardUploads);
   const createMemory = useMutation(api.memories.createMemory);
-  const updateMemory = useMutation(api.memories.updateMemory);
+  const updateMemory = useAction(api.r2.updateMemory);
   const toggleMemoryLock = useMutation(api.security.toggleMemoryLock);
   const security = useQuery(api.security.getMySecurity, {});
   const { activeSpaceId } = useSpaceContext();
@@ -83,6 +94,12 @@ function MemoryEditor({
   const [storageIds, setStorageIds] = useState<Id<"_storage">[]>(
     memory?.storageIds ?? []
   );
+  const [attachments, setAttachments] = useState<MemoryAttachment[]>(
+    memory?.attachments ?? []
+  );
+  const [audience, setAudience] = useState<"private" | "friends">(
+    memory?.audience === "friends" ? "friends" : "private"
+  );
   const [files, setFiles] = useState<{ file: File; previewUrl: string }[]>([]);
   const filesRef = useRef(files);
   const [error, setError] = useState("");
@@ -94,43 +111,75 @@ function MemoryEditor({
   }, []);
 
   async function uploadFiles() {
-    const uploaded: Id<"_storage">[] = [];
-    for (const { file } of files) {
-      const uploadUrl = await generateUploadUrl({});
-      const response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { "Content-Type": file.type },
-        body: file,
-      });
-      if (!response.ok) {
-        throw new Error(`Could not upload ${file.name}. Please try again.`);
+    const preparedFiles = await Promise.all(
+      files.map(async ({ file }) => {
+        const validation = validateMediaFile(file);
+        if (!validation.mediaType) throw new Error(validation.message);
+        const optimized =
+          validation.mediaType === "image" ? await optimizeImage(file) : file;
+        const mediaType = getMediaType(optimized);
+        if (!mediaType) throw new Error(`${file.name} is not a supported attachment.`);
+        return { file: optimized, mediaType };
+      })
+    );
+    if (preparedFiles.length === 0) return [];
+    const signedUploads = await generateUploadUrls({
+      spaceId: memory?.spaceId ?? activeSpaceId ?? undefined,
+      files: preparedFiles.map(({ file, mediaType }) => ({
+        fileName: file.name,
+        mimeType: getUploadMimeType(file),
+        mediaType,
+        sizeBytes: file.size,
+      })),
+    });
+    const uploadedKeys: string[] = [];
+    try {
+      for (const [index, upload] of signedUploads.entries()) {
+        const file = preparedFiles[index].file;
+        const response = await fetch(upload.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": getUploadMimeType(file) },
+          body: file,
+        });
+        if (!response.ok) {
+          throw new Error(`Could not upload ${file.name}. Please try again.`);
+        }
+        uploadedKeys.push(upload.attachment.r2Key);
       }
-      const result = (await response.json()) as { storageId: Id<"_storage"> };
-      uploaded.push(result.storageId);
+    } catch (caught) {
+      if (uploadedKeys.length) await discardUploads({ keys: uploadedKeys });
+      throw caught;
     }
-    return uploaded;
+    return signedUploads.map(({ attachment }) => attachment as MemoryAttachment);
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
     setError("");
+    let uploadedAttachments: MemoryAttachment[] = [];
+    let memorySaved = false;
     try {
       if (!checkTextSafety(`${title}\n${description}\n${category}`)) {
         notifyModerationToast();
         setError(CONTENT_SAFETY_MESSAGE);
         return;
       }
+      if (storageIds.length + attachments.length + files.length > 12) {
+        setError("A memory can hold up to 12 attachments.");
+        return;
+      }
       for (const { file } of files) {
+        if (getMediaType(file) !== "image") continue;
         const result = await checkImageSafety(file);
         if (!result.safe) {
           setError(result.message);
           return;
         }
       }
-      const uploadedIds = await uploadFiles();
+      uploadedAttachments = await uploadFiles();
       const timestamp = new Date(`${date}T12:00:00`).getTime();
-      const nextStorageIds = [...storageIds, ...uploadedIds];
+      const nextAttachments = [...attachments, ...uploadedAttachments];
       let memoryId = memory?._id;
       if (memory) {
         await updateMemory({
@@ -139,7 +188,9 @@ function MemoryEditor({
           description: description.trim(),
           date: timestamp,
           category,
-          storageIds: nextStorageIds,
+          storageIds,
+          attachments: nextAttachments,
+          audience: memory.spaceId ? "space" : audience,
         });
       } else {
         memoryId = await createMemory({
@@ -147,10 +198,13 @@ function MemoryEditor({
           description: description.trim(),
           date: timestamp,
           category,
-          storageIds: nextStorageIds,
+          storageIds,
           spaceId: activeSpaceId ?? undefined,
+          audience: activeSpaceId ? "space" : audience,
+          attachments: nextAttachments,
         });
       }
+      memorySaved = true;
       if (!activeSpaceId && (security?.hasPin || security?.hasPasskey) && memoryId && Boolean(memory?.isLocked) !== lockMemory) {
         await toggleMemoryLock({ memoryId, isLocked: lockMemory });
       }
@@ -158,7 +212,20 @@ function MemoryEditor({
     } catch (caught) {
       const message = friendlyErrorMessage(caught, "Something went wrong.");
       if (message === CONTENT_SAFETY_MESSAGE) notifyModerationToast();
-      setError(message);
+      if (uploadedAttachments.length > 0 && !memorySaved) {
+        try {
+          await discardUploads({
+            keys: uploadedAttachments.map((attachment) => attachment.r2Key),
+          });
+          setError(message);
+        } catch (cleanupError) {
+          setError(
+            `${message} Some uploaded files could not be removed: ${friendlyErrorMessage(cleanupError, "cleanup failed.")}`
+          );
+        }
+      } else {
+        setError(message);
+      }
     } finally {
       setSaving(false);
     }
@@ -241,34 +308,50 @@ function MemoryEditor({
             onChange={(event) => setDescription(event.target.value)}
           />
         </div>
+        <div className="space-y-2">
+          <Label htmlFor="memory-audience">Who can see this memory?</Label>
+          {memory?.spaceId || activeSpaceId ? (
+            <div className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm">
+              Shared with {activeSpaceId ? "your selected space" : "its shared space"}
+            </div>
+          ) : (
+            <select
+              id="memory-audience"
+              className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+              value={audience}
+              onChange={(event) => setAudience(event.target.value as "private" | "friends")}
+            >
+              <option value="private">Only Me — Private Journal</option>
+              <option value="friends">Friends Circle — accepted friends</option>
+            </select>
+          )}
+        </div>
         <div className="space-y-3">
-          <Label htmlFor="memory-photos">Photos</Label>
+          <Label htmlFor="memory-attachments">Photos and keepsakes</Label>
           <label
-            htmlFor="memory-photos"
+            htmlFor="memory-attachments"
             className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-5 text-center text-sm text-muted-foreground transition hover:bg-muted"
           >
             <ImagePlus className="size-5" />
-            <span>Add photos from your device or camera</span>
+            <span>Add photos, videos, voice notes, or documents</span>
           </label>
           <input
-            id="memory-photos"
+            id="memory-attachments"
             className="sr-only"
             type="file"
-            accept="image/*"
+            accept="image/*,video/*,audio/*,.pdf,.txt,.doc,.docx"
             capture="environment"
             multiple
             onChange={(event) => {
               const incoming = Array.from(event.target.files ?? []);
-              const invalidFile = incoming.find((file) =>
-                !["image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"].includes(file.type) ||
-                file.size > 10 * 1024 * 1024
-              );
+              const invalidFile = incoming.find((file) => !validateMediaFile(file).mediaType);
               if (invalidFile) {
-                setError(
-                  invalidFile.size > 10 * 1024 * 1024
-                    ? `${invalidFile.name} is larger than the 10 MB photo limit.`
-                    : `${invalidFile.name} is not a supported photo type. Use JPEG, PNG, WebP, AVIF, or GIF.`
-                );
+                setError(validateMediaFile(invalidFile).message);
+                event.target.value = "";
+                return;
+              }
+              if (storageIds.length + attachments.length + filesRef.current.length + incoming.length > 12) {
+                setError("A memory can hold up to 12 attachments.");
                 event.target.value = "";
                 return;
               }
@@ -283,15 +366,29 @@ function MemoryEditor({
               event.target.value = "";
             }}
           />
-          {(storageIds.length > 0 || files.length > 0) && (
-            <div className="grid grid-cols-4 gap-2">
-              {storageIds.map((id, index) => {
-                const imageUrl = memory?.imageUrls[index];
+          {(storageIds.length > 0 || attachments.length > 0 || files.length > 0) && (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {attachments.map((attachment) => (
+                <div key={attachment.r2Key} className="relative flex min-w-0 items-center gap-2 rounded-xl border border-border bg-card p-2">
+                  {attachment.mediaType === "image" ? <ImagePlus className="size-4 shrink-0 text-primary" /> : attachment.mediaType === "video" ? <Video className="size-4 shrink-0 text-primary" /> : attachment.mediaType === "audio" ? <AudioLines className="size-4 shrink-0 text-primary" /> : <FileText className="size-4 shrink-0 text-primary" />}
+                  <span className="min-w-0 flex-1 truncate text-xs">{attachment.fileName}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${attachment.fileName}`}
+                    onClick={() => setAttachments((current) => current.filter((item) => item.r2Key !== attachment.r2Key))}
+                    className="rounded-full bg-foreground p-1 text-background"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
+              ))}
+              {storageIds.map((id) => {
+                const imageIndex = memory?.storageIds.indexOf(id) ?? -1;
+                const imageUrl = imageIndex >= 0 ? memory?.imageUrls[imageIndex] : null;
                 return (
                   <div key={id} className="relative aspect-square">
                     {imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={imageUrl} alt="Saved memory photo" className="h-full w-full rounded-xl object-cover" />
+                      <Image src={imageUrl} alt="Saved memory photo" fill unoptimized sizes="25vw" className="rounded-xl object-cover" />
                     ) : (
                       <div className="h-full w-full rounded-xl bg-muted" />
                     )}
@@ -306,10 +403,19 @@ function MemoryEditor({
                   </div>
                 );
               })}
-              {files.map(({ previewUrl }, index) => (
-                <div key={`${previewUrl}-${index}`} className="relative aspect-square">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={previewUrl} alt={`Photo preview ${index + 1}`} className="h-full w-full rounded-xl object-cover" />
+              {files.map(({ file, previewUrl }, index) => {
+                const mediaType = getMediaType(file) as MediaType;
+                return (
+                <div key={`${previewUrl}-${index}`} className="relative flex min-w-0 items-center gap-2 rounded-xl border border-border bg-card p-2">
+                  {mediaType === "image" ? (
+                    <span className="relative size-12 shrink-0 overflow-hidden rounded-lg">
+                      <Image src={previewUrl} alt={`Photo preview ${index + 1}`} fill unoptimized sizes="48px" className="object-cover" />
+                    </span>
+                  ) : mediaType === "video" ? <Video className="size-5 shrink-0 text-primary" /> : mediaType === "audio" ? <AudioLines className="size-5 shrink-0 text-primary" /> : <FileText className="size-5 shrink-0 text-primary" />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs">{file.name}</span>
+                    <span className="block text-[10px] text-muted-foreground">{formatFileSize(file.size)}</span>
+                  </span>
                   <button
                     type="button"
                     aria-label={`Remove selected photo ${index + 1}`}
@@ -324,7 +430,7 @@ function MemoryEditor({
                     <X className="size-3" />
                   </button>
                 </div>
-              ))}
+              )})}
             </div>
           )}
         </div>

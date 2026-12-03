@@ -1,15 +1,26 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import {
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+} from "./_generated/server";
 import { requireLockVerification } from "./lib/lockVerification";
 
 const MAX_MEMBERS = 5;
+const SPACE_STORAGE_LIMIT = 10 * 1024 * 1024 * 1024;
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 async function requireIdentity(ctx: QueryCtx | MutationCtx) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new Error("You must be signed in to access spaces.");
+  const profile = await ctx.db
+    .query("userProfiles")
+    .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+    .first();
+  if (profile?.isDeactivated) throw new Error("Reactivate your journal to continue.");
   return identity;
 }
 
@@ -49,7 +60,7 @@ async function deleteSpaceData(ctx: MutationCtx, spaceId: Id<"spaces">) {
     .withIndex("by_space_and_date", (q) => q.eq("spaceId", spaceId))
     .collect();
   for (const memory of memories) {
-    const [likes, comments] = await Promise.all([
+    const [likes, comments, reactions] = await Promise.all([
       ctx.db
         .query("memoryLikes")
         .withIndex("by_memory_and_user", (q) => q.eq("memoryId", memory._id))
@@ -60,10 +71,15 @@ async function deleteSpaceData(ctx: MutationCtx, spaceId: Id<"spaces">) {
           q.eq("memoryId", memory._id)
         )
         .collect(),
+      ctx.db
+        .query("memoryReactions")
+        .withIndex("by_memory_and_user", (q) => q.eq("memoryId", memory._id))
+        .collect(),
     ]);
     await Promise.all([
       ...likes.map((like) => ctx.db.delete(like._id)),
       ...comments.map((comment) => ctx.db.delete(comment._id)),
+      ...reactions.map((reaction) => ctx.db.delete(reaction._id)),
     ]);
     for (const storageId of memory.storageIds) {
       try {
@@ -97,6 +113,7 @@ export const createSpace = mutation({
       inviteCode,
       isLocked: false,
       createdAt: Date.now(),
+      storageLimitBytes: SPACE_STORAGE_LIMIT,
     });
     await ctx.db.insert("spaceMembers", {
       spaceId,
@@ -115,6 +132,11 @@ export const getUserSpaces = query({
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
+    const profile = await ctx.db
+      .query("userProfiles")
+      .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+      .first();
+    if (profile?.isDeactivated) return [];
     const memberships = await ctx.db
       .query("spaceMembers")
       .withIndex("by_user", (q) => q.eq("userId", identity.subject))
@@ -133,11 +155,19 @@ export const getUserSpaces = query({
           ...space,
           role: membership.role,
           memberCount: members.length,
-          members: members.map(({ userId, displayName, role }) => ({
-            userId,
-            displayName,
-            role,
-          })),
+          members: await Promise.all(
+            members.map(async ({ userId, displayName, role }) => {
+              const profile = await ctx.db
+                .query("userProfiles")
+                .withIndex("by_user", (q) => q.eq("userId", userId))
+                .first();
+              return {
+                userId,
+                displayName: profile?.isDeactivated ? "Paused member" : displayName,
+                role,
+              };
+            })
+          ),
         };
       })
     );
@@ -184,47 +214,48 @@ export const joinSpace = mutation({
   },
 });
 
-export const deleteSpace = mutation({
-  args: {
-    spaceId: v.id("spaces"),
-    pinHash: v.optional(v.string()),
-    passkeyVerified: v.optional(v.boolean()),
-    passkeyAssertion: v.optional(
-      v.object({
-        credentialId: v.string(),
-        clientDataJSON: v.string(),
-        authenticatorData: v.string(),
-        signature: v.string(),
-      })
-    ),
-  },
-  handler: async (ctx, args) => {
-    const identity = await requireIdentity(ctx);
-    const space = await ctx.db.get(args.spaceId);
-    if (!space || space.ownerId !== identity.subject) {
+export const getSpaceR2Keys = internalQuery({
+  args: { spaceId: v.id("spaces"), userId: v.string() },
+  handler: async (ctx, { spaceId, userId }) => {
+    const space = await ctx.db.get(spaceId);
+    if (!space || space.ownerId !== userId) {
       throw new Error("Only the space owner can delete this space.");
     }
-    if (space.isLocked) {
-      if (args.passkeyVerified === true && !args.passkeyAssertion) {
-        throw new Error("Complete device passkey verification before deleting this space.");
-      }
-      if (args.passkeyVerified === false && args.passkeyAssertion) {
-        throw new Error("The passkey verification could not be confirmed.");
-      }
-      await requireLockVerification(
-        ctx,
-        identity.subject,
-        `delete-space:${args.spaceId}`,
-        args
-      );
-    }
-    await deleteSpaceData(ctx, args.spaceId);
+    const memories = await ctx.db
+      .query("memories")
+      .withIndex("by_space_and_date", (q) => q.eq("spaceId", spaceId))
+      .collect();
+    return [...new Set(memories.flatMap((memory) =>
+      (memory.attachments ?? []).map((attachment) => attachment.r2Key)
+    ))];
   },
 });
 
-export const leaveSpace = mutation({
+export const getLeaveSpaceR2Keys = internalQuery({
+  args: { spaceId: v.id("spaces"), userId: v.string() },
+  handler: async (ctx, { spaceId, userId }) => {
+    const membership = await requireMember(ctx, spaceId, userId);
+    if (membership.role !== "owner") return [];
+    const members = await ctx.db
+      .query("spaceMembers")
+      .withIndex("by_space_and_user", (q) => q.eq("spaceId", spaceId))
+      .collect();
+    if (members.some((member) => member.userId !== userId)) return [];
+    const memories = await ctx.db
+      .query("memories")
+      .withIndex("by_space_and_date", (q) => q.eq("spaceId", spaceId))
+      .collect();
+    return [...new Set(memories.flatMap((memory) =>
+      (memory.attachments ?? []).map((attachment) => attachment.r2Key)
+    ))];
+  },
+});
+
+export const verifySpaceRemoval = internalMutation({
   args: {
     spaceId: v.id("spaces"),
+    userId: v.string(),
+    kind: v.union(v.literal("delete"), v.literal("leave")),
     pinHash: v.optional(v.string()),
     passkeyAssertion: v.optional(
       v.object({
@@ -236,32 +267,63 @@ export const leaveSpace = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { spaceId } = args;
-    const identity = await requireIdentity(ctx);
-    const membership = await requireMember(ctx, spaceId, identity.subject);
+    const { userId, spaceId } = args;
+    const space = await ctx.db.get(args.spaceId);
+    if (!space) throw new Error("Space not found.");
+    if (args.kind === "delete" && space.ownerId !== userId) {
+      throw new Error("Only the space owner can delete this space.");
+    }
+    let removesLastSpaceMember = false;
+    if (args.kind === "leave") {
+      const membership = await requireMember(ctx, spaceId, userId);
+      if (membership.role === "owner") {
+        const members = await ctx.db
+          .query("spaceMembers")
+          .withIndex("by_space_and_user", (q) => q.eq("spaceId", spaceId))
+          .collect();
+        removesLastSpaceMember = !members.some((member) => member.userId !== userId);
+      }
+    }
+    if (space.isLocked && (args.kind === "delete" || removesLastSpaceMember)) {
+      await requireLockVerification(
+        ctx,
+        userId,
+        `delete-space:${spaceId}`,
+        args
+      );
+    }
+  },
+});
+
+export const deleteSpace = internalMutation({
+  args: { spaceId: v.id("spaces"), userId: v.string() },
+  handler: async (ctx, { spaceId, userId }) => {
+    const space = await ctx.db.get(spaceId);
+    if (!space || space.ownerId !== userId) {
+      throw new Error("Only the space owner can delete this space.");
+    }
+    await deleteSpaceData(ctx, spaceId);
+  },
+});
+
+export const leaveSpace = internalMutation({
+  args: { spaceId: v.id("spaces"), userId: v.string() },
+  handler: async (ctx, { spaceId, userId }) => {
+    const membership = await requireMember(ctx, spaceId, userId);
     const space = await ctx.db.get(spaceId);
     if (!space) throw new Error("Space not found.");
     const members = await ctx.db
       .query("spaceMembers")
       .withIndex("by_space_and_user", (q) => q.eq("spaceId", spaceId))
       .collect();
-
     if (membership.role === "owner") {
       const successor = members
-        .filter((member) => member.userId !== identity.subject)
+        .filter((member) => member.userId !== userId)
         .sort((a, b) => a.joinedAt - b.joinedAt)[0];
       if (successor) {
         await ctx.db.patch(spaceId, { ownerId: successor.userId });
         await ctx.db.patch(successor._id, { role: "owner" });
       } else {
-        if (space.isLocked) {
-          await requireLockVerification(
-            ctx,
-            identity.subject,
-            `delete-space:${spaceId}`,
-            args
-          );
-        }
         await deleteSpaceData(ctx, spaceId);
         return;
       }

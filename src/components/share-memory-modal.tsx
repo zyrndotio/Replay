@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { api } from "../../convex/_generated/api";
 import type { Memory } from "@/lib/memory-types";
 import { Button } from "@/components/ui/button";
@@ -177,8 +178,9 @@ export function ShareMemoryModal({
           <div className="flex flex-col items-center justify-center gap-3 rounded-2xl bg-muted/30 p-6 md:col-span-5">
             <div ref={cardRef} className="w-full max-w-[260px] rotate-1 rounded-lg bg-[#fffaf3] p-3 pb-7 text-[#3d342e] shadow-[0_12px_30px_rgba(74,49,38,0.18)]">
               {imageUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={imageUrl} alt="" crossOrigin="anonymous" className="aspect-square w-full object-cover" />
+                <div className="relative aspect-square w-full">
+                  <Image src={imageUrl} alt="" fill unoptimized sizes="260px" crossOrigin="anonymous" className="object-cover" />
+                </div>
               ) : (
                 <div className="flex aspect-square items-center justify-center bg-[#fcd5ce] text-4xl">♡</div>
               )}

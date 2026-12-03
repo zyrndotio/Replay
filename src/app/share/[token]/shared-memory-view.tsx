@@ -1,8 +1,10 @@
 "use client";
 
+import Image from "next/image";
 import { api } from "../../../../convex/_generated/api";
 import { Badge } from "@/components/ui/badge";
 import { ReplayLogo } from "@/components/brand/replay-logo";
+import { MemoryAttachmentView } from "@/components/memory-attachment";
 import { useQuery } from "convex/react";
 import { Heart } from "lucide-react";
 import Link from "next/link";
@@ -32,13 +34,19 @@ export function SharedMemoryView({ token }: { token: string }) {
         {memory.imageUrls.filter(Boolean).length ? (
           <div className="grid gap-2 sm:grid-cols-2">
             {memory.imageUrls.filter((url): url is string => Boolean(url)).map((url, index) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={`${url}-${index}`} src={url} alt={`${memory.title} photo ${index + 1}`} className="max-h-[60vh] w-full rounded-sm object-cover" />
+              <div key={`${url}-${index}`} className="relative aspect-[4/3] overflow-hidden rounded-sm">
+                <Image src={url} alt={`${memory.title} photo ${index + 1}`} fill unoptimized sizes="(max-width: 640px) 100vw, 50vw" className="object-cover" />
+              </div>
             ))}
           </div>
-        ) : (
+        ) : !memory.attachments?.length ? (
           <div className="grid aspect-[4/3] place-items-center rounded-sm bg-[#fcd5ce] text-6xl text-[#855b55]">♡</div>
-        )}
+        ) : null}
+        {memory.attachments?.map((attachment) => (
+          <div key={attachment.r2Key} className="mt-2">
+            <MemoryAttachmentView attachment={attachment} shareToken={token} />
+          </div>
+        ))}
         <div className="px-3 pt-5 text-center">
           <Badge variant="secondary">{memory.category}</Badge>
           <h1 className="mt-3 font-heading text-3xl font-semibold">{memory.title}</h1>

@@ -9,15 +9,19 @@ import { useConvexAuth, useQuery } from "convex/react";
 type SearchAndFilterBarProps = {
   search: string;
   category: string;
+  date: string;
   onSearchChange: (value: string) => void;
   onCategoryChange: (value: string) => void;
+  onDateChange: (value: string) => void;
 };
 
 export function SearchAndFilterBar({
   search,
   category,
+  date,
   onSearchChange,
   onCategoryChange,
+  onDateChange,
 }: SearchAndFilterBarProps) {
   const { activeSpaceId } = useSpaceContext();
   const { isAuthenticated } = useConvexAuth();
@@ -34,10 +38,21 @@ export function SearchAndFilterBar({
         <span className="sr-only">Search memories by title</span>
         <input
           type="search"
+          data-replay-search
+          aria-keyshortcuts="Control+K Meta+K"
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
           placeholder="Search memories…"
           className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+        />
+      </label>
+      <label className="flex h-11 max-w-xs items-center gap-3 rounded-2xl border border-border bg-card/80 px-4 text-sm text-muted-foreground shadow-sm focus-within:ring-2 focus-within:ring-ring/40">
+        <span className="shrink-0">On date</span>
+        <input
+          type="date"
+          value={date}
+          onChange={(event) => onDateChange(event.target.value)}
+          className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
         />
       </label>
       <div className="-mx-1 overflow-x-auto px-1 pb-1">

@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { friendlyErrorMessage } from "@/lib/friendly-error";
 import type { LockVerificationProof } from "@/lib/security-types";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
 import { Check, ChevronDown, Copy, LockKeyhole, LockKeyholeOpen, Plus, Trash2, UsersRound } from "lucide-react";
 import { useState } from "react";
@@ -34,9 +34,9 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
   const { spaces, spacesLoaded, activeSpace, activeSpaceId, selectSpace } = useSpaceContext();
   const createSpace = useMutation(api.spaces.createSpace);
   const joinSpace = useMutation(api.spaces.joinSpace);
-  const leaveSpace = useMutation(api.spaces.leaveSpace);
+  const leaveSpace = useAction(api.r2.leaveSpace);
   const removeMember = useMutation(api.spaces.removeMember);
-  const deleteSpace = useMutation(api.spaces.deleteSpace);
+  const deleteSpace = useAction(api.r2.deleteSpace);
   const toggleLock = useMutation(api.security.toggleSpaceLock);
   const { isAuthenticated } = useConvexAuth();
   const queryArgs = isAuthenticated ? {} : "skip";
@@ -84,7 +84,14 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
       if (dialogMode === "create") {
         const result = await createSpace({ name, displayName: profile?.nickname });
         selectSpace(result.spaceId);
-        setMessage(`Space created! Share invite code ${result.inviteCode} with up to four people.`);
+        setDialogOpen(false);
+        window.dispatchEvent(new CustomEvent("replay:toast", {
+          detail: {
+            message: `Welcome to ${name.trim()}! Invite code: ${result.inviteCode}`,
+            actionLabel: "Copy invite code",
+            copyText: result.inviteCode,
+          },
+        }));
       } else {
         const spaceId = await joinSpace({
           inviteCode: inviteCode.toUpperCase(),

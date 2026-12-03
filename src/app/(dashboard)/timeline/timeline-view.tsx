@@ -4,18 +4,22 @@ import { api } from "../../../../convex/_generated/api";
 import { MemoryCard } from "@/components/memory-card";
 import { SearchAndFilterBar } from "@/components/search-and-filter-bar";
 import { useSpaceContext } from "@/components/spaces/space-context";
+import { getLocalDayRange } from "@/lib/format-date";
 import type { Memory } from "@/lib/memory-types";
 import { useQuery } from "convex/react";
+import { CalendarDays } from "lucide-react";
 import { useState } from "react";
 
 export default function TimelinePage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
+  const [date, setDate] = useState("");
   const { activeSpaceId } = useSpaceContext();
   const memories = useQuery(api.memories.getMemories, {
     search: search || undefined,
     category: category || undefined,
     spaceId: activeSpaceId ?? undefined,
+    ...getLocalDayRange(date),
   });
 
   const groups = new Map<string, Memory[]>();
@@ -34,8 +38,10 @@ export default function TimelinePage() {
       <SearchAndFilterBar
         search={search}
         category={category}
+        date={date}
         onSearchChange={setSearch}
         onCategoryChange={setCategory}
+        onDateChange={setDate}
       />
       {memories === undefined ? (
         <p className="py-12 text-center text-sm text-muted-foreground">Loading your timeline…</p>
@@ -43,7 +49,7 @@ export default function TimelinePage() {
         <div className="space-y-10">
           {[...groups.entries()].map(([month, items]) => (
             <section key={month}>
-              <div className="mb-4 flex items-center gap-3 pl-2">
+              <div className="sticky top-[calc(4.5rem+env(safe-area-inset-top))] z-10 mb-4 flex items-center gap-3 rounded-xl bg-background/90 px-2 py-2 backdrop-blur md:top-4">
                 <h2 className="font-heading text-lg font-semibold">{month}</h2>
                 <span className="h-px flex-1 bg-border" />
                 <span className="text-xs text-muted-foreground">{items.length} {items.length === 1 ? "memory" : "memories"}</span>
@@ -64,8 +70,16 @@ export default function TimelinePage() {
           ))}
         </div>
       ) : (
-        <div className="rounded-3xl border border-dashed border-border px-6 py-16 text-center text-muted-foreground">
-          No memories match those filters yet.
+        <div className="rounded-3xl border border-dashed border-border bg-card/50 px-6 py-16 text-center">
+          <CalendarDays className="mx-auto size-9 text-primary/70" />
+          <h2 className="mt-4 font-heading text-lg font-semibold">
+            {search || category || date ? "No moments match those filters" : "Your timeline is waiting"}
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {search || category || date
+              ? "Try another title, date, or category."
+              : "Save a memory and watch your story take shape."}
+          </p>
         </div>
       )}
     </div>

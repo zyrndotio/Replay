@@ -17,14 +17,16 @@ Replay is a personal memory journal built with Next.js, Kinde, and Convex.
 - Kinde sign-in and sign-up with an authenticated journal dashboard.
 - Owner- and space-membership-scoped Convex queries and mutations for memories, favorites, and photos.
 - Photo uploads to Convex Storage, with deletion of stored files when a memory or photo is removed.
-- Timeline search and category filters, a photo gallery, and favorites.
+- Timeline title/category search and exact-date filters, a photo gallery, and favorites.
+- Dashboard "On this day" flashbacks with a rotating memory spotlight when no anniversary matches.
+- Full-screen photo lightbox with touch swipes, keyboard navigation, zoom, and captions.
 - User-created categories, live memory likes, and one-level threaded comments.
 - Shared family/team spaces with six-character invites and a five-member limit.
 - Account profile, scrapbook decorations, font vibes, cozy color accents, and light/dark/system appearance settings.
 - Optional in-app PIN/passkey session lock, plus Kinde account security settings.
 - Revocable read-only share links, mobile share targets, and downloadable Polaroid cards.
 - Family-friendly text checks and an in-browser NSFWJS photo scan before uploads.
-- Responsive navigation and a warm, scrapbook-inspired visual style.
+- Responsive navigation, Cmd/Ctrl+K search, desktop N-to-create shortcut, and a warm, scrapbook-inspired visual style.
 
 ### Content safety boundary
 

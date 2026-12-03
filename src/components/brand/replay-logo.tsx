@@ -7,7 +7,9 @@ type ReplayLogoProps = {
 };
 
 export function ReplayLogo({ iconOnly = false, className }: ReplayLogoProps) {
-  const contrastClass =
+  const wordmarkContrastClass =
+    "invert brightness-[0.22] sepia-[0.25] dark:invert-0 dark:brightness-100 dark:sepia-0";
+  const iconContrastClass =
     "dark:brightness-[2.2] dark:drop-shadow-[0_1px_6px_rgba(255,244,232,0.12)]";
 
   if (iconOnly) {
@@ -18,19 +20,19 @@ export function ReplayLogo({ iconOnly = false, className }: ReplayLogoProps) {
         width={256}
         height={256}
         priority
-        className={cn("size-10", contrastClass, className)}
+        className={cn("size-10", iconContrastClass, className)}
       />
     );
   }
 
   return (
     <Image
-      src="/brand/replay-logo.svg"
+      src="/brand/replay-wordmark.png"
       alt="Replay"
-      width={720}
-      height={240}
+      width={800}
+      height={300}
       priority
-      className={cn("h-10 w-auto", contrastClass, className)}
+      className={cn("h-10 w-auto", wordmarkContrastClass, className)}
     />
   );
 }

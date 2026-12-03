@@ -4,13 +4,21 @@ import { api } from "../../../../convex/_generated/api";
 import { MemoryCard } from "@/components/memory-card";
 import { useSpaceContext } from "@/components/spaces/space-context";
 import { useQuery } from "convex/react";
-import { ArrowRight, BookHeart, Images, Layers3, Sparkles } from "lucide-react";
+import { ArrowRight, BookHeart, CalendarDays, Images, Layers3, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 export default function DashboardPage() {
   const { activeSpace, activeSpaceId } = useSpaceContext();
   const stats = useQuery(api.memories.getDashboardStats, {
     spaceId: activeSpaceId ?? undefined,
+  });
+  const today = new Date();
+  const flashbacks = useQuery(api.memories.getFlashbacks, {
+    spaceId: activeSpaceId ?? undefined,
+    month: today.getMonth() + 1,
+    day: today.getDate(),
+    year: today.getFullYear(),
+    timezoneOffsetMinutes: today.getTimezoneOffset(),
   });
 
   if (!stats) {
@@ -45,6 +53,50 @@ export default function DashboardPage() {
             <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{label}</p>
           </div>
         ))}
+      </section>
+
+      <section className="rounded-3xl border border-primary/15 bg-gradient-to-br from-primary/10 via-card to-accent/20 p-5 shadow-sm sm:p-7">
+        <div className="mb-5 flex items-start gap-3">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+            {flashbacks?.memories.length ? <CalendarDays className="size-5" /> : <Sparkles className="size-5" />}
+          </span>
+          <div>
+            <p className="text-sm font-medium text-primary">
+              {flashbacks?.memories.length ? "On this day" : "A little surprise"}
+            </p>
+            <h2 className="mt-1 font-heading text-xl font-semibold">
+              {flashbacks?.memories.length
+                ? "A moment from another year"
+                : "Rediscover a random memory"}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {flashbacks?.memories.length
+                ? "Take a small trip back to this day."
+                : "A favorite moment, ready for another look."}
+            </p>
+          </div>
+        </div>
+        {flashbacks == null ? (
+          <p className="rounded-2xl border border-dashed border-border/70 bg-background/50 px-4 py-8 text-center text-sm text-muted-foreground">
+            Finding a moment to revisit…
+          </p>
+        ) : flashbacks.memories.length ? (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {flashbacks.memories.map((memory) => (
+              <MemoryCard key={memory._id} memory={memory} />
+            ))}
+          </div>
+        ) : flashbacks.fallback ? (
+          <div className="max-w-sm">
+            <MemoryCard memory={flashbacks.fallback} />
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-border/70 bg-background/50 px-4 py-7 text-center">
+            <p className="text-sm text-muted-foreground">
+              Save your first memory and Replay will bring it back here.
+            </p>
+          </div>
+        )}
       </section>
 
       <section>

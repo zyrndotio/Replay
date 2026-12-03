@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,8 @@ import { useMutation, useQuery } from "convex/react";
 import { Heart, LoaderCircle, MessageCircle, Reply } from "lucide-react";
 import { useState } from "react";
 
+const reactionEmojis = ["❤️", "🥹", "😂", "✨", "🥳"] as const;
+
 export function MemoryInteractionActions({
   memoryId,
   onComment,
@@ -25,6 +28,7 @@ export function MemoryInteractionActions({
 }) {
   const summary = useQuery(api.interactions.getSummary, { memoryId });
   const toggleLike = useMutation(api.interactions.toggleLike);
+  const toggleReaction = useMutation(api.interactions.toggleReaction);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -40,9 +44,21 @@ export function MemoryInteractionActions({
     }
   }
 
+  async function handleReaction(emoji: (typeof reactionEmojis)[number]) {
+    setBusy(true);
+    setError("");
+    try {
+      await toggleReaction({ memoryId, emoji });
+    } catch (caught) {
+      setError(friendlyErrorMessage(caught, "Could not add your reaction."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="border-t border-border/70 px-3 py-2">
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <Button
           type="button"
           size="sm"
@@ -83,6 +99,26 @@ export function MemoryInteractionActions({
             Share
           </Button>
         )}
+          {reactionEmojis.map((emoji) => {
+            const reaction = summary?.reactions.find((item) => item.emoji === emoji);
+            const selected = summary?.myReaction === emoji;
+            return (
+              <Button
+                key={emoji}
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label={`${selected ? "Remove" : "Add"} ${emoji} reaction${reaction?.count ? `, ${reaction.count} total` : ""}`}
+                aria-pressed={selected}
+                disabled={busy}
+                onClick={() => void handleReaction(emoji)}
+                className={`h-9 rounded-full px-2 ${selected ? "bg-primary/10" : "text-muted-foreground"}`}
+              >
+                <span aria-hidden>{emoji}</span>
+                {reaction?.count ? <span>{reaction.count}</span> : null}
+              </Button>
+            );
+          })}
       </div>
       {error && <p role="alert" className="max-w-full break-words px-2 pb-2 text-xs text-destructive [overflow-wrap:anywhere]">{error}</p>}
     </div>
@@ -250,8 +286,7 @@ function CommentLine({
   return (
     <div className="flex gap-3">
       {comment.authorAvatar ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={comment.authorAvatar} alt="" className="size-8 shrink-0 rounded-full object-cover" />
+        <Image src={comment.authorAvatar} alt="" width={32} height={32} unoptimized className="size-8 shrink-0 rounded-full object-cover" />
       ) : (
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
           {comment.authorName.slice(0, 1).toUpperCase()}

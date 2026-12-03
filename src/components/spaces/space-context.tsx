@@ -64,12 +64,11 @@ export function SpaceProvider({ children }: { children: React.ReactNode }) {
 
   const selectSpace = useCallback(
     (spaceId: Id<"spaces"> | null) => {
-      if (spaceId && !spaces.some((space) => space._id === spaceId)) return;
       setActiveSpaceId(spaceId);
       if (spaceId) window.localStorage.setItem(storageKey, spaceId);
       else window.localStorage.removeItem(storageKey);
     },
-    [spaces, storageKey]
+    [storageKey]
   );
   const activeSpace = spaces.find((space) => space._id === activeSpaceId) ?? null;
   const value = useMemo(

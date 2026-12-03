@@ -18,21 +18,23 @@ import {
   CalendarDays,
   Images,
   LayoutDashboard,
+  MessageSquareText,
   Plus,
   Settings2,
   LockKeyhole,
 } from "lucide-react";
-import { useConvexAuth } from "convex/react";
+import { useConvexAuth, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { useQuery } from "convex/react";
 import type { Id } from "../../convex/_generated/dataModel";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const navigation = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/timeline", label: "Timeline", icon: CalendarDays },
+  { href: "/stream", label: "Stream", icon: MessageSquareText },
   { href: "/gallery", label: "Gallery", icon: Images },
   { href: "/favorites", label: "Favorites", icon: BookHeart },
 ];
@@ -49,6 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function AppShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { user, isLoading } = useKindeBrowserClient();
   const { isAuthenticated: convexAuthenticated, isLoading: convexLoading } =
     useConvexAuth();
@@ -56,10 +59,14 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
     api.profiles.getMyProfile,
     convexAuthenticated ? {} : "skip"
   );
+  const reactivateAccount = useMutation(api.accounts.reactivateMyAccount);
   const { activeSpace, activeSpaceId } = useSpaceContext();
   const vault = useVault();
   const [createOpen, setCreateOpen] = useState(false);
+  const [focusSearchAfterNavigation, setFocusSearchAfterNavigation] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reactivating, setReactivating] = useState(false);
+  const [reactivationError, setReactivationError] = useState("");
   const [dismissedSpaceId, setDismissedSpaceId] = useState<Id<"spaces"> | null>(null);
   const spaceScope = activeSpaceId ? `space:${activeSpaceId}` : "";
   const spaceLocked =
@@ -70,6 +77,58 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
     window.addEventListener("replay:open-settings", openSettings);
     return () => window.removeEventListener("replay:open-settings", openSettings);
   }, []);
+
+  useEffect(() => {
+    const focusSearch = () => {
+      const input = document.querySelector<HTMLInputElement>("[data-replay-search]");
+      input?.focus();
+      input?.select();
+    };
+    const handleShortcuts = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (pathname === "/timeline" || pathname === "/favorites") {
+          focusSearch();
+        } else {
+          setFocusSearchAfterNavigation(true);
+          router.push("/timeline");
+        }
+        return;
+      }
+
+      const target = event.target;
+      const isTyping =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      if (
+        event.key.toLowerCase() !== "n" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        isTyping ||
+        document.querySelector('[data-slot="dialog-content"]') ||
+        !window.matchMedia("(min-width: 768px)").matches
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setCreateOpen(true);
+    };
+    window.addEventListener("keydown", handleShortcuts);
+    return () => window.removeEventListener("keydown", handleShortcuts);
+  }, [pathname, router]);
+
+  useEffect(() => {
+    if (!focusSearchAfterNavigation || pathname !== "/timeline") return;
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>("[data-replay-search]")?.focus();
+      setFocusSearchAfterNavigation(false);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusSearchAfterNavigation, pathname]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -90,7 +149,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
         aria-current={active ? "page" : undefined}
         className={
           mobile
-            ? `flex min-w-0 flex-1 flex-col items-center gap-1 py-2 text-[10px] font-medium ${active ? "text-primary" : "text-muted-foreground"}`
+            ? `flex min-h-11 min-w-[44px] flex-1 flex-col items-center justify-center gap-1 py-1 text-[10px] font-medium ${active ? "text-primary" : "text-muted-foreground"}`
             : `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`
         }
       >
@@ -98,6 +157,20 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
         <span>{label}</span>
       </Link>
     );
+  }
+
+  async function reactivateJournal() {
+    setReactivating(true);
+    setReactivationError("");
+    try {
+      await reactivateAccount({});
+    } catch (caught) {
+      setReactivationError(
+        caught instanceof Error ? caught.message : "Could not reactivate your journal."
+      );
+    } finally {
+      setReactivating(false);
+    }
   }
 
   return (
@@ -144,8 +217,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
       <header className="fixed inset-x-0 top-0 z-30 flex h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between border-b border-border bg-background/90 px-3 pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
         <div className="flex min-w-0 items-center gap-2">
           <Link href="/dashboard" aria-label="Replay home" className="flex shrink-0 items-center gap-2 font-semibold">
-            <ReplayLogo iconOnly className="size-8" />
-            <span className="hidden sm:inline">Replay</span>
+            <ReplayLogo className="h-8 w-auto max-w-[112px]" />
           </Link>
           <SpaceSwitcher compact />
         </div>
@@ -168,7 +240,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="-mt-7 flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-[10px] font-semibold text-primary"
+          className="-mt-7 flex min-h-11 min-w-[44px] flex-1 flex-col items-center gap-1 py-1 text-[10px] font-semibold text-primary"
           aria-label="Create a new memory"
         >
           <span className="flex size-14 items-center justify-center rounded-full border-4 border-background bg-primary text-primary-foreground shadow-lg shadow-primary/25">
@@ -186,7 +258,23 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
               Connecting to your journal…
             </p>
           ) : convexAuthenticated ? (
-            !vault.ready ? (
+            profile === undefined ? (
+              <p className="py-16 text-center text-sm text-muted-foreground">Preparing your account…</p>
+            ) : profile?.isDeactivated ? (
+              <div className="mx-auto max-w-lg rounded-3xl border border-border bg-card px-6 py-12 text-center shadow-sm">
+                <h1 className="font-heading text-2xl font-semibold">Your journal is paused</h1>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                  Your profile and posts are hidden. Reactivate to return to your memories and Friends Circle.
+                </p>
+                {reactivationError && <p role="alert" className="mt-4 text-sm text-destructive">{reactivationError}</p>}
+                <Button className="mt-5" disabled={reactivating} onClick={() => void reactivateJournal()}>
+                  {reactivating ? "Reactivating…" : "Reactivate Journal"}
+                </Button>
+                <form action="/api/auth/logout" method="get" className="mt-3">
+                  <Button type="submit" variant="ghost">Sign out</Button>
+                </form>
+              </div>
+            ) : !vault.ready ? (
               <p className="py-16 text-center text-sm text-muted-foreground">Preparing your journal…</p>
             ) : vault.isJournalLocked ? (
               <div className="mx-auto max-w-lg rounded-3xl border border-border bg-card px-6 py-12 text-center">

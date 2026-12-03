@@ -2,6 +2,8 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { assertTextSafety } from "./moderation";
 
+const PERSONAL_STORAGE_LIMIT = 5 * 1024 * 1024 * 1024;
+
 async function requireUserId(ctx: { auth: { getUserIdentity: () => Promise<{ subject: string } | null> } }) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new Error("You must be signed in to access your profile.");
@@ -25,6 +27,9 @@ export const getMyProfile = query({
       accentTheme: "peach",
       fontVibe: "cozy",
       scrapbookDecorations: true,
+      friendCode: undefined,
+      isDeactivated: false,
+      storageLimitBytes: PERSONAL_STORAGE_LIMIT,
     };
   },
 });

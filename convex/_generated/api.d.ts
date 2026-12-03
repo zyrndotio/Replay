@@ -8,11 +8,16 @@
  * @module
  */
 
+import type * as accounts from "../accounts.js";
+import type * as friends from "../friends.js";
 import type * as interactions from "../interactions.js";
 import type * as lib_lockVerification from "../lib/lockVerification.js";
+import type * as lib_storageQuota from "../lib/storageQuota.js";
+import type * as mediaAccess from "../mediaAccess.js";
 import type * as memories from "../memories.js";
 import type * as moderation from "../moderation.js";
 import type * as profiles from "../profiles.js";
+import type * as r2 from "../r2.js";
 import type * as security from "../security.js";
 import type * as spaces from "../spaces.js";
 
@@ -23,11 +28,16 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  accounts: typeof accounts;
+  friends: typeof friends;
   interactions: typeof interactions;
   "lib/lockVerification": typeof lib_lockVerification;
+  "lib/storageQuota": typeof lib_storageQuota;
+  mediaAccess: typeof mediaAccess;
   memories: typeof memories;
   moderation: typeof moderation;
   profiles: typeof profiles;
+  r2: typeof r2;
   security: typeof security;
   spaces: typeof spaces;
 }>;
